@@ -1,5 +1,5 @@
 // Tables, highlight rules, SUBTOTAL, typed dates and number formats. Run: node tests/tables.test.mjs
-import { Workbook, parseInput, inputKind } from '../public/js/engine/index.js';
+import { Workbook, parseInput, inputKind, renameTableRefs, moveFormula, tableRefText } from '../public/js/engine/index.js';
 import { Tables, currentRegion, headerFixes, totalCells, defaultTotals, carryFormulas, hiddenRows, columnValues, sortPlan, dataEnd } from '../public/js/tables.js';
 import { Rules } from '../public/js/cond.js';
 import { formatValue } from '../public/js/formats.js';
@@ -64,7 +64,7 @@ book.setMany([[0, 6, 2, ''], [0, 7, 2, '']]);
 t.totals = true; t.r2 = 5;
 t.totalFns = defaultTotals(book, t);
 eq(t.totalFns, { 2: 'sum' }, 'sum under the last numeric column');
-eq(totalCells(t).map((e) => e[3]), ['Total', '', '=SUBTOTAL(109,C2:C5)'], 'total row cells');
+eq(totalCells(t, book).map((e) => e[3]), ['Total', '', '=SUBTOTAL(109,Table1[Price])'], 'total row cells use the table');
 eq(dataEnd(t), 4, 'data ends above the total row');
 t.totals = false; t.r2 = 4;
 
@@ -88,6 +88,40 @@ rules.add({ sheet: 0, r1: 1, c1: 2, r2: 4, c2: 2, kind: 'bar', color: 'blue' });
 eq(rules.lookFor(0, 4, 2, 3, book).bar.pct, 1, 'longest bar on the largest');
 rules.clear(0, { r1: 0, c1: 2, r2: 10, c2: 2 });
 eq(rules.list.length, 1, 'clearing a column keeps other rules');
+
+// Structured references: Sales[Price], [@Qty], Sales[#Totals]…
+{
+  const b = new Workbook();
+  b.addSheet('S');
+  const data = [['Item', 'Price', 'Qty', 'Total'], ['a', 2, 3, ''], ['b', 4, 5, ''], ['c', 1, 6, '']];
+  b.setMany(data.flatMap((row, r) => row.map((v, c) => [0, r, c, String(v)])));
+  const ts = new Tables();
+  const st = ts.add(0, { r1: 0, c1: 0, r2: 3, c2: 3 });
+  st.name = 'Sales';
+  b.tableLookup = (name, sheet, r, c) => {
+    const x = name === null ? ts.at(sheet, r, c) : ts.byName(name);
+    if (!x) return null;
+    const headers = [0, 1, 2, 3].map((cc) => String(b.value(0, 0, cc)));
+    return { sheet: x.sheet, r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2, totals: x.totals, headers };
+  };
+  b.setMany([1, 2, 3].map((r) => [0, r, 3, '=[@Price]*[@Qty]']));
+  eq([1, 2, 3].map((r) => b.value(0, r, 3)), [6, 20, 6], 'calculated column with [@Col]');
+  b.set(0, 5, 0, '=SUM(Sales[Total])');
+  eq(b.value(0, 5, 0), 32, 'SUM over a table column');
+  b.set(0, 5, 1, '=ROWS(Sales)+COLUMNS(Sales[[#All],[Price]:[Qty]])');
+  eq(b.value(0, 5, 1), 5, 'ROWS and COLUMNS of table areas');
+  b.set(0, 5, 2, '=Sales[[#Headers],[Qty]]');
+  eq(b.value(0, 5, 2), 'Qty', 'header cell');
+  b.set(0, 5, 3, '=Sales[Nope]');
+  eq(String(b.value(0, 5, 3)), '#REF!', 'unknown column');
+  b.setMany([[0, 4, 0, 'd'], [0, 4, 1, '10'], [0, 4, 2, '1'], [0, 4, 3, '=[@Price]*[@Qty]']]);
+  st.r2 = 4;
+  b.refreshTables();
+  eq(b.value(0, 5, 0), 42, 'the table grew and the SUM followed');
+  eq(renameTableRefs('=SUM(Sales[Price])+Sales[@Qty]', (n) => (n.table === 'Sales' ? { table: 'Shop' } : null)), '=SUM(Shop[Price])+Shop[@Qty]', 'rename a table in formulas');
+  eq(moveFormula('=[@Price]*2', 3, 0), '=[@Price]*2', 'table references do not move when copied');
+  eq(tableRefText({ table: 'T', area: 'totals', col1: 'A b', col2: null }), 'T[[#Totals],[A b]]', 'canonical text');
+}
 
 console.log(`${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -159,6 +159,10 @@ export const FUNCTIONS = {
   // SUBTOTAL(code, ranges…): 1–11 / 101–111 = AVERAGE, COUNT, COUNTA, MAX, MIN, PRODUCT, STDEV, STDEVP,
   // SUM, VAR, VARP over the rows a filter shows, leaving out other SUBTOTALs (so totals don't count twice).
   SUBTOTAL: { volatile: true, fn: subtotal },
+  ROWS: { fn: ([a]) => (a instanceof Range ? a.rows : err(a) ? a : 1) },
+  COLUMNS: { fn: ([a]) => (a instanceof Range ? a.cols : err(a) ? a : 1) },
+  ROW: { fn: ([a], b) => (a === undefined ? b.curR + 1 : a instanceof Range ? a.r1 + 1 : ERR.VALUE) },
+  COLUMN: { fn: ([a], b) => (a === undefined ? b.curC + 1 : a instanceof Range ? a.c1 + 1 : ERR.VALUE) },
   SUM: aggregate((a, n) => a + n, () => 0, (a) => a),
   PRODUCT: aggregate((a, n) => a * n, () => 1, (a) => a),
   MIN: aggregate((a, n) => (n < a ? n : a), () => Infinity, (a) => (a === Infinity ? 0 : a)),

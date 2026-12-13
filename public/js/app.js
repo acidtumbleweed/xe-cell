@@ -1,5 +1,5 @@
 // The spreadsheet window: a workbook, the grid, the formula bar, sheet tabs, undo and autosave.
-import { Workbook, FormulaError, a1, parseRange, moveFormula, isError, toText, inputKind } from './engine/index.js';
+import { Workbook, FormulaError, a1, parseRange, moveFormula, isError, toText, inputKind, renameTableRefs, sheetOfKey, rowOfKey, colOfKey } from './engine/index.js';
 import { Grid } from './grid.js';
 import { Formats, STYLES, SIZES, DEFAULT_SIZE, NUMBER_FORMATS, withStyle, borderChange, formatValue, decimalsOf } from './formats.js';
 import { Tables, dataEnd, carryFormulas, headerFixes, totalCells, hiddenRows } from './tables.js';
@@ -58,6 +58,7 @@ function restore(data) {
   if (data.styles) formats.load(data.styles, data.sheets.map((s, id) => [id, s.formats || []]));
   if (data.tables) tables.load(JSON.stringify(data.tables));
   if (data.rules) rules.load(JSON.stringify(data.rules));
+  book.refreshTables(); // formulas with Table1[…] were read before the tables were there
 }
 
 let saveTimer = 0;
@@ -142,6 +143,8 @@ function transact(fn) {
 
 function afterChange(step) {
   if (step.cells.length) rules.changed();
+  // Table1[…] references follow the tables: compile them again when a table or a header changed.
+  if (step.tables || step.cells.some(([s, r, c]) => tables.list.some((t) => t.sheet === s && r === t.r1 && c >= t.c1 && c <= t.c2))) book.refreshTables();
   if (step.tables) refilter();
   grid.draw();
   showActive();
@@ -165,10 +168,59 @@ function stepUndo(redoing) {
 /** Writes what was typed, pasted or filled, with what follows from it (formats, growing tables). */
 function commit(entries) {
   return transact((tx) => {
+    const headers = headersTouched(entries);
     tx.cells(entries);
     autoFormat(tx, entries);
     growTables(tx, entries);
+    renamedHeaders(tx, headers);
   });
+}
+
+/** The tables whose header cells these entries write, with each header as it was. */
+function headersTouched(entries) {
+  const out = [];
+  for (const [s, r, c] of entries) {
+    const t = tables.list.find((x) => x.sheet === s && r === x.r1 && c >= x.c1 && c <= x.c2);
+    if (t) out.push({ t, c, before: toText(book.value(s, r, c)) });
+  }
+  return out;
+}
+
+/**
+ * After headers were typed over: empty or repeated ones get a name again (Column3), and formulas
+ * that named the old column (Table1[Price], [@Price]) are rewritten to the new name.
+ */
+function renamedHeaders(tx, touched) {
+  if (!touched.length) return;
+  for (const t of new Set(touched.map((x) => x.t))) tx.cells(headerFixes(book, t));
+  for (const { t, c, before } of touched) {
+    const after = toText(book.value(t.sheet, t.r1, c));
+    if (!before || before.toLowerCase() === after.toLowerCase()) continue;
+    const same = (a) => a !== null && a.toLowerCase() === before.toLowerCase();
+    tx.cells(rewriteTableRefs((n, s, r, cc) => {
+      const owner = n.table ? tables.byName(n.table) : tables.at(s, r, cc);
+      if (owner !== t || n.bare) return null;
+      const to = {};
+      if (same(n.col1)) to.col1 = after;
+      if (same(n.col2)) to.col2 = after;
+      return Object.keys(to).length ? to : null;
+    }));
+  }
+}
+
+/** Formulas with table references rewritten by match(ref, sheet, r, c) → changed fields or null. */
+function rewriteTableRefs(match) {
+  const out = [];
+  for (const key of [...book.tableFormulas]) {
+    const s = sheetOfKey(key);
+    const r = rowOfKey(key);
+    const c = colOfKey(key);
+    const text = book.formula(s, r, c);
+    if (!text) continue;
+    const next = renameTableRefs(text, (n) => match(n, s, r, c));
+    if (next !== text) out.push([s, r, c, next]);
+  }
+  return out;
 }
 
 /** "$12.50", "15%", "3/14/2025": the cell takes that number format if it has none yet. */
@@ -240,7 +292,7 @@ function growTables(tx, entries) {
 
 /** Writes a table's total row; each total takes its column's number format (a sum of prices shows as money). */
 function writeTotals(tx, t) {
-  tx.cells(totalCells(t));
+  tx.cells(totalCells(t, book));
   for (let c = t.c1; c <= t.c2; c++) {
     const col = formats.get(t.sheet, t.r1 + 1, c);
     const own = formats.get(t.sheet, t.r2, c);
@@ -553,6 +605,15 @@ function lookLayer(sheet) {
   };
 }
 
+/** Tables as the engine needs them for Table1[Price] references. */
+function tableLookup(name, sheet, r, c) {
+  const t = name === null ? tables.at(sheet, r, c) : tables.byName(name);
+  if (!t) return null;
+  const headers = [];
+  for (let cc = t.c1; cc <= t.c2; cc++) headers.push(toText(book.value(t.sheet, t.r1, cc)));
+  return { sheet: t.sheet, r1: t.r1, c1: t.c1, r2: t.r2, c2: t.c2, totals: t.totals, headers };
+}
+
 function start() {
   grid = new Grid($('grid'), book, {
     onSelect: showActive,
@@ -571,7 +632,8 @@ function start() {
   });
 
   book.rowHidden = (s, r) => grid.hiddenOn(s, r);
-  panels = setupPanels({ book, formats, tables, rules, grid, transact, status, display, UserError, writeTotals });
+  book.tableLookup = tableLookup;
+  panels = setupPanels({ book, formats, tables, rules, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs });
   setupFormatBar();
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { saved = null; }

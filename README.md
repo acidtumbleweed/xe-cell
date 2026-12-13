@@ -19,7 +19,7 @@ phpxe-desktop build
 `public/js/engine/` calculates workbooks in plain JavaScript (the same code runs in the window and in
 Node): formulas with Excel's operators and precedence, references across sheets (`'My data'!A1`), whole
 columns and rows (`A:A`, `3:5`), errors that flow through (`#DIV/0!`, `#N/A`, `#CIRC!` for loops) and
-72 functions (SUM…, SUMIFS/COUNTIFS, IF/IFS/IFERROR, text, VLOOKUP/XLOOKUP/INDEX/MATCH, dates).
+76 functions (SUM…, ROWS/COLUMNS/ROW/COLUMN, SUMIFS/COUNTIFS, IF/IFS/IFERROR, text, VLOOKUP/XLOOKUP/INDEX/MATCH, dates).
 Custom functions: `book.defineFunction('DOUBLE', ([x]) => …)`.
 
 ```js
@@ -79,5 +79,11 @@ its colour, switches filter buttons, banded rows and a total row (Sum, Average, 
 that contains, duplicate or unique values, top/bottom N, above/below average, blank cells, each in one of
 six looks; data bars in five colours and four colour scales. Rules over whole columns cover rows added
 later, and rules over a table's data follow it as it grows.
+
+**Table references**: `=SUM(Table1[Price])`, `[@Price]*[@Qty]` (this row, inside the table), `Table1`
+(its data), `Table1[#All]`, `Table1[#Headers]`, `Table1[#Totals]`, `Table1[[#Headers],[Qty]]` and
+`Table1[[Price]:[Qty]]`. They follow the table as it grows, a total row writes them
+(`=SUBTOTAL(109,Table1[Total])`), and renaming a table or a header rewrites the formulas that use it.
+An unknown table or column gives `#REF!`.
 
 Run it in a browser: `php -S 127.0.0.1:8200 -t public public/index.php`.

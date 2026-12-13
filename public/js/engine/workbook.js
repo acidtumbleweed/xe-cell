@@ -8,6 +8,12 @@ import { FUNCTIONS } from './functions.js';
 
 export { FormulaError };
 
+// Whether a tree has table references (or names, which may be a table: =SUM(Table1)).
+function hasTableRefs(n) {
+  if (n.t === 'table' || n.t === 'name') return true;
+  return (n.a && hasTableRefs(n.a)) || (n.b && hasTableRefs(n.b)) || (n.args && n.args.some(hasTableRefs)) || false;
+}
+
 // Kinds in a column's kind array.
 const EMPTY = 0;
 const NUMBER = 1; // the value is in the Float64Array
@@ -101,6 +107,10 @@ export class Workbook {
     this.rangeDeps = new Map(); // sheet * MAX_COLS + col → Set of { r1, r2, f } reading rows of that column
     this.volatiles = new Set(); // formula keys that recalculate every time
     this.rowHidden = null; // (sheet, r) → true for rows a filter hides (SUBTOTAL skips them)
+    // Tables for Table1[Price] references: (name or null for "the table this cell is in", sheet, r, c) →
+    // { sheet, r1, c1, r2, c2, totals, headers: [names] } or null. Set by the app.
+    this.tableLookup = null;
+    this.tableFormulas = new Set(); // formula keys with table references (compiled again when tables change)
     this.functions = new Map(Object.entries(FUNCTIONS));
     this.names = new Map(); // defined names → value (later: ranges and formulas)
     this.stats = { evaluated: 0 }; // formulas evaluated by the last recalculation
@@ -218,13 +228,76 @@ export class Workbook {
 
   // A formula for a cell: the template for its shape (compiled the first time), placed at the cell.
   makeFormula(key, p) {
-    const shape = p.sheet + '|' + shapeOf(p.tree, p.r, p.c);
+    let tree = p.tree;
+    if (hasTableRefs(tree)) {
+      this.tableFormulas.add(key);
+      tree = this.resolveTables(tree, p.sheet, p.r, p.c);
+    }
+    const shape = p.sheet + '|' + shapeOf(tree, p.r, p.c);
     let t = this.templates.get(shape);
     if (!t) {
-      t = compile(p.tree, this, p.sheet, this.functions, p.r, p.c);
+      t = compile(tree, this, p.sheet, this.functions, p.r, p.c);
       this.templates.set(shape, t);
     }
     return new Formula(key, p.source, t, resolveRefs(t.refs, p.r, p.c), resolveRanges(t.ranges, p.r, p.c));
+  }
+
+  /**
+   * Table references → ordinary ranges and cells, as the tables stand now: Table1[Price] = the
+   * column's data rows (absolute), [@Price] = this row's cell (relative row, so a calculated column
+   * shares one template). Unknown tables or columns are #REF!.
+   */
+  resolveTables(tree, sheet, r, c) {
+    const REF = { t: 'err', v: ERR.REF };
+    const walk = (n) => {
+      if (n.t === 'name') {
+        const tb = this.tableLookup?.(n.name, sheet, r, c);
+        return tb ? walk({ t: 'table', table: n.name, area: 'data', col1: null, col2: null }) : n;
+      }
+      if (n.t === 'table') {
+        const tb = this.tableLookup?.(n.table, sheet, r, c);
+        if (!tb) return REF;
+        const find = (name) => tb.headers.findIndex((h) => h.toLowerCase() === String(name).toLowerCase());
+        let k1 = 0;
+        let k2 = tb.c2 - tb.c1;
+        if (n.col1 !== null) { k1 = find(n.col1); k2 = n.col2 !== null ? find(n.col2) : k1; }
+        if (k1 < 0 || k2 < 0) return REF;
+        if (k1 > k2) [k1, k2] = [k2, k1];
+        const c1 = tb.c1 + k1;
+        const c2 = tb.c1 + k2;
+        const dataEnd = tb.totals ? tb.r2 - 1 : tb.r2;
+        const sheetName = tb.sheet === sheet ? null : this.sheets[tb.sheet].name;
+        let r1;
+        let r2;
+        switch (n.area) {
+          case 'all': r1 = tb.r1; r2 = tb.r2; break;
+          case 'headers': r1 = r2 = tb.r1; break;
+          case 'totals': if (!tb.totals) return REF; r1 = r2 = tb.r2; break;
+          case 'row':
+            if (tb.sheet !== sheet || r <= tb.r1 || r > dataEnd) return { t: 'err', v: ERR.VALUE };
+            if (c1 === c2) return { t: 'ref', sheet: null, r, c: c1, absR: false, absC: true };
+            return { t: 'range', sheet: null, r1: r, r2: r, c1, c2, absR1: false, absR2: false, absC1: true, absC2: true };
+          default: r1 = tb.r1 + 1; r2 = Math.max(r1, dataEnd);
+        }
+        return { t: 'range', sheet: sheetName, r1, r2, c1, c2, absR1: true, absR2: true, absC1: true, absC2: true };
+      }
+      if (n.a) n = { ...n, a: walk(n.a) };
+      if (n.b) n = { ...n, b: walk(n.b) };
+      if (n.args) n = { ...n, args: n.args.map(walk) };
+      return n;
+    };
+    return walk(tree);
+  }
+
+  /** Compiles formulas with table references again (after a table moved, grew or was renamed). */
+  refreshTables() {
+    if (!this.tableFormulas.size) return [];
+    const entries = [];
+    for (const key of this.tableFormulas) {
+      const f = this.formulas.get(key);
+      if (f) entries.push([sheetOfKey(key), rowOfKey(key), colOfKey(key), '=' + f.source]);
+    }
+    return entries.length ? this.setMany(entries) : [];
   }
 
   /** Adds or replaces a function for formulas (custom functions, macros): fn(args, book) → value. */
@@ -288,6 +361,7 @@ export class Workbook {
   dropFormula(key) {
     const f = this.formulas.get(key);
     if (!f) return;
+    this.tableFormulas.delete(key);
     for (const k of f.refs) {
       const had = this.cellDeps.get(k);
       if (had === key) this.cellDeps.delete(k);

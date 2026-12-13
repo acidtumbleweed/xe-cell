@@ -112,7 +112,12 @@ export function setupPanels(app) {
         const v = name.value.trim();
         if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(v)) { app.status('A table name starts with a letter and has no spaces.'); name.value = t.name; return; }
         if (tables.byName(v) && tables.byName(v) !== t) { app.status(`There’s already a table called ${v}.`); name.value = t.name; return; }
-        change(() => { t.name = v; });
+        // Formulas that name the table (Table1[Price], =SUM(Table1)) follow the new name.
+        const old = t.name;
+        change((tx) => {
+          t.name = v;
+          tx.cells(app.rewriteTableRefs((n) => (n.table && n.table.toLowerCase() === old.toLowerCase() ? { table: v } : null)));
+        });
       },
     });
     const check = (label, on, flip) => el('label', { class: 'item' }, el('input', { type: 'checkbox', checked: on, onchange: () => { closePopup(); flip(); } }), label);

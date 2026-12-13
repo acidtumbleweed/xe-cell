@@ -1,5 +1,5 @@
 // Formula text (without the leading "=") → a syntax tree.
-// Nodes: num, str, bool, err, ref, range, name, call, un (unary -/+), pct (postfix %), bin.
+// Nodes: num, str, bool, err, ref, range, name, table (Table1[Price]), call, un (unary -/+), pct (postfix %), bin.
 import { parseA1, colIndex, colName, MAX_ROWS, MAX_COLS } from './address.js';
 import { errorOf } from './values.js';
 
@@ -45,6 +45,16 @@ export function tokenize(src) {
       if (!m) throw new FormulaError('Unknown error value at "' + rest.slice(0, 8) + '".', at);
       out.push({ t: 'err', v: errorOf(m[0]), at });
       i += m[0].length;
+      continue;
+    }
+    // A table reference: Table1[Price], [@Qty], Table1[[#Totals],[Price]].
+    if (ch === '[' || (IDENT.test(rest) && rest[IDENT.exec(rest)[0].length] === '[')) {
+      const name = ch === '[' ? null : IDENT.exec(rest)[0];
+      const open = i + (name ? name.length : 0);
+      const end = bracketEnd(src, open);
+      if (end < 0) throw new FormulaError('A "[" is never closed.', open);
+      out.push({ t: 'table', ...readStructured(name, src.slice(open + 1, end), at), text: src.slice(i, end + 1), at });
+      i = end + 1;
       continue;
     }
     // A reference, optionally with a sheet in front: Sheet2!A1, 'My sheet'!A1:B4, A:A, 3:5.
@@ -117,7 +127,7 @@ function readRef(text) {
   m = CELL_RANGE.exec(text);
   if (!m) return null;
   // "LOG10" looks like a cell; so does "A1B" not: the reference must end there.
-  if (/[A-Za-z0-9_.]/.test(text[m[0].length] || '')) return null;
+  if (/[A-Za-z0-9_.[]/.test(text[m[0].length] || '')) return null;
   const p = parseA1(m[1]);
   if (!p) return null;
   if (m[2] === undefined) return { kind: 'cell', len: m[0].length, node: { t: 'ref', r: p.r, c: p.c, absR: p.absR, absC: p.absC } };
@@ -132,6 +142,113 @@ function readRef(text) {
       c1: Math.min(p.c, q.c), c2: Math.max(p.c, q.c), absC1: p.c <= q.c ? p.absC : q.absC, absC2: p.c <= q.c ? q.absC : p.absC,
     },
   };
+}
+
+// ---- Table references ----
+
+/** Where a "[" closes (nested brackets count; ' escapes the next character), or -1. */
+function bracketEnd(src, open) {
+  let depth = 0;
+  for (let j = open; j < src.length; j++) {
+    const ch = src[j];
+    if (ch === "'") { j++; continue; }
+    if (ch === '[') depth++;
+    else if (ch === ']' && --depth === 0) return j;
+  }
+  return -1;
+}
+
+const AREAS = { '#all': 'all', '#data': 'data', '#headers': 'headers', '#totals': 'totals', '#this row': 'row' };
+const unescape = (s) => s.replace(/'(.)/g, '$1');
+
+/**
+ * The inside of Table1[…] → { table, area, col1, col2 }: area = data | all | headers | totals | row,
+ * col1/col2 = column names (null = every column).
+ */
+function readStructured(table, inner, at) {
+  const out = { table, area: 'data', col1: null, col2: null };
+  const s = inner.trim();
+  if (s === '') return out;
+  if (s[0] === '@') {
+    out.area = 'row';
+    const rest = s.slice(1).trim();
+    if (rest) out.col1 = unescape(rest[0] === '[' ? rest.slice(1, -1) : rest);
+    return out;
+  }
+  if (s[0] !== '[') {
+    const area = AREAS[s.toLowerCase()];
+    if (area) out.area = area; else out.col1 = unescape(s);
+    return out;
+  }
+  // [#Headers],[Price]  or  [Price]:[Qty]  or  [#Data],[Price]:[Qty]
+  const items = [];
+  let j = 0;
+  while (j < s.length) {
+    if (s[j] === ' ' || s[j] === ',') { j++; continue; }
+    if (s[j] === ':') { items.push(':'); j++; continue; }
+    if (s[j] !== '[') throw new FormulaError('Expected [ in a table reference.', at);
+    const e = bracketEnd(s, j);
+    if (e < 0) throw new FormulaError('A "[" is never closed.', at);
+    items.push(unescape(s.slice(j + 1, e)));
+    j = e + 1;
+  }
+  const cols = [];
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k];
+    if (it === ':') continue;
+    const area = AREAS[it.toLowerCase()];
+    if (area) { out.area = area; continue; }
+    if (items[k + 1] === ':') { cols.push(it, items[k + 2]); k += 2; } else cols.push(it);
+  }
+  out.col1 = cols[0] ?? null;
+  out.col2 = cols.length > 1 ? cols[cols.length - 1] : null;
+  return out;
+}
+
+const escName = (s) => s.replace(/['[\]#]/g, "'$&");
+
+/** A table reference written out the usual way (Table1[Price], [@Price], Table1[[#Totals],[Price]]). */
+export function tableRefText({ table, area, col1, col2 }) {
+  const name = table ?? '';
+  const one = (c) => '[' + escName(c) + ']';
+  const plain = (c) => /^[A-Za-z0-9_ ]+$/.test(c) && !/^ | $/.test(c);
+  if (area === 'row') {
+    if (!col1) return name + '[@]';
+    return name + '[@' + (plain(col1) && !col1.includes(' ') ? escName(col1) : one(col1)) + ']';
+  }
+  const AREA = { all: '[#All]', headers: '[#Headers]', totals: '[#Totals]', data: '[#Data]' };
+  if (!col1) return name + (area === 'data' ? '[]' : '[' + AREA[area].slice(1, -1) + ']');
+  const cols = col2 ? one(col1) + ':' + one(col2) : null;
+  if (area === 'data' && !col2) return name + '[' + escName(col1) + ']';
+  if (area === 'data') return name + '[' + cols + ']';
+  return name + '[' + AREA[area] + ',' + (cols || one(col1)) + ']';
+}
+
+/**
+ * Formula text with its table references changed by fn(ref) → a new { table, area, col1, col2 } or
+ * null (unchanged). Used when a table or a column is renamed.
+ */
+export function renameTableRefs(text, fn) {
+  if (typeof text !== 'string' || text[0] !== '=') return text;
+  let changed = false;
+  const walk = (n) => {
+    if (n.t === 'table') {
+      const to = fn(n);
+      if (to) { changed = true; return { ...n, ...to, text: tableRefText({ ...n, ...to }) }; }
+      return n;
+    }
+    if (n.t === 'name') {
+      const to = fn({ t: 'table', table: n.name, area: 'data', col1: null, col2: null, bare: true });
+      if (to?.table && to.table !== n.name) { changed = true; return { ...n, name: to.table }; }
+      return n;
+    }
+    if (n.a) n = { ...n, a: walk(n.a) };
+    if (n.b) n = { ...n, b: walk(n.b) };
+    if (n.args) n = { ...n, args: n.args.map(walk) };
+    return n;
+  };
+  const tree = walk(parse(text.slice(1)));
+  return changed ? '=' + unparse(tree) : text;
 }
 
 // Binding powers, lowest first. Excel: comparison < & < + - < * / < ^ < unary minus < %.
@@ -172,6 +289,7 @@ export function parse(src) {
       case 'str': return { t: 'str', v: t.v };
       case 'err': return { t: 'err', v: t.v };
       case 'ref': return { t: 'ref', sheet: t.sheet, r: t.r, c: t.c, absR: t.absR, absC: t.absC };
+      case 'table': return { t: 'table', table: t.table, area: t.area, col1: t.col1, col2: t.col2, text: t.text };
       case 'range': return { t: 'range', sheet: t.sheet, r1: t.r1, c1: t.c1, r2: t.r2, c2: t.c2, absR1: t.absR1, absC1: t.absC1, absR2: t.absR2, absC2: t.absC2 };
       case '(': {
         const e = expr(0);
@@ -233,6 +351,7 @@ export function unparse(n, dr = 0, dc = 0) {
     case 'err': return n.v.code;
     case 'missing': return '';
     case 'name': return n.name;
+    case 'table': return n.text; // table references don't move when a formula is copied
     case 'ref': {
       const c = col(n.c, n.absC);
       const r = row(n.r, n.absR);

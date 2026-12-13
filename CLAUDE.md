@@ -29,6 +29,10 @@ must not reach the disk).
 - **Tables** = `public/js/tables.js` (plain data + plans: `sortPlan`, `hiddenRows`, `totalCells`, `carryFormulas`);
   menus in `panels.js`. Filters hide rows: `grid.setHidden(sheet, sortedRows)` (`rowY/rowAt/stepRow` skip them;
   never assume row y = r × ROW_H) and `book.rowHidden` for `SUBTOTAL`. `refilter()` runs when tables change.
+- **Table references** (`Table1[Price]`, `[@Qty]`): the parser makes `table` nodes; `book.resolveTables` turns
+  them into ranges just before compiling (`[@Col]` = relative row, so a calculated column shares one template),
+  from `book.tableLookup` (app.js). Formulas using them are in `book.tableFormulas`; `book.refreshTables()`
+  recompiles them when tables or headers change. Renames go through `renameTableRefs` (app.js `rewriteTableRefs`).
 - **Highlight rules** = `public/js/cond.js` (`Rules.lookFor`, stats cached per `version`, bumped on cell changes).
   The grid asks `hooks.look(sheet)` per draw: table look under the cell's own format, rules on top (`bar`, `btn` keys).
 - Number formats: `formats.js` `NUMBER_FORMATS`/`formatValue` (`nf`, `dp`, `sym`); filters match the shown text.

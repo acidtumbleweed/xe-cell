@@ -1,7 +1,7 @@
 // Tables: a named block with a header row that styles itself (banded rows), grows when you type next
 // to it, filters and sorts by column, and can carry a total row. The model is plain data; app.js turns
 // its plans (cells to write, rows to hide) into undoable changes.
-import { compare, isError, moveFormula, colName } from './engine/index.js';
+import { compare, isError, moveFormula, toText, tableRefText } from './engine/index.js';
 
 export const TABLE_STYLES = {
   blue: { label: 'Blue', head: '#2f5597', band: '#dae3f3', total: '#b4c6e7' },
@@ -109,15 +109,16 @@ export function headerFixes(book, t) {
   return out;
 }
 
-/** The total row's cells for a table (label in the first column, SUBTOTALs where a function is set). */
-export function totalCells(t) {
+/**
+ * The total row's cells for a table: "Total" in the first column, =SUBTOTAL(109,Table1[Price]) where a
+ * function is set (a table reference, so it follows the table as it grows).
+ */
+export function totalCells(t, book) {
   const out = [];
-  const first = t.r1 + 1;
-  const last = t.r2 - 1;
   for (let c = t.c1; c <= t.c2; c++) {
     const fn = TOTALS[t.totalFns[c - t.c1]];
     let input = '';
-    if (fn?.code && last >= first) input = `=SUBTOTAL(${fn.code},${colName(c)}${first + 1}:${colName(c)}${last + 1})`;
+    if (fn?.code) input = `=SUBTOTAL(${fn.code},${tableRefText({ table: t.name, area: 'data', col1: toText(book.value(t.sheet, t.r1, c)), col2: null })})`;
     else if (c === t.c1) input = 'Total';
     out.push([t.sheet, t.r2, c, input]);
   }
