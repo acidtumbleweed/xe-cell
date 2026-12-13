@@ -2,7 +2,7 @@
     "id": "com.acidtumbleweed.xecell",
     "name": "xe-cell",
     "version": "0.1.0",
-    "description": "A desktop app built with phpxe.",
+    "description": "A fast spreadsheet: formulas, sheets and JavaScript macros.",
     "docroot": "public",
     "entry": "public/index.php",
     "php": {

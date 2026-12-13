@@ -1,6 +1,6 @@
 # xe-cell
 
-A desktop app built with [phpxe](https://github.com/acidtumbleweed/phpxe) and
+A fast spreadsheet (an Excel alternative), built with [phpxe](https://github.com/acidtumbleweed/phpxe) and
 [phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop).
 
 ```bash
@@ -13,3 +13,36 @@ phpxe-desktop build
 ```
 
 `dist/xe-cell` is the whole app in one file.
+
+## The engine
+
+`public/js/engine/` calculates workbooks in plain JavaScript (the same code runs in the window and in
+Node): formulas with Excel's operators and precedence, references across sheets (`'My data'!A1`), whole
+columns and rows (`A:A`, `3:5`), errors that flow through (`#DIV/0!`, `#N/A`, `#CIRC!` for loops) and
+about 80 functions (SUM…, SUMIFS/COUNTIFS, IF/IFS/IFERROR, text, VLOOKUP/XLOOKUP/INDEX/MATCH, dates).
+Custom functions: `book.defineFunction('DOUBLE', ([x]) => …)`.
+
+```js
+import { Workbook } from './js/engine/index.js';
+const book = new Workbook();
+const s = book.addSheet('Sheet1');
+book.set(s, 0, 0, '2');            // A1
+book.set(s, 0, 1, '=A1*10');       // B1 → 20; returns the cells whose values changed
+book.value(s, 0, 1);
+```
+
+Why it's fast: numbers live in typed arrays, formulas filled down a column share one compiled function,
+and a change recalculates only the cells it reaches, in dependency order.
+
+`node benchmarks/engine.mjs 100000` (100k rows: a number, a formula on it and a running total, plus
+whole-column SUM/AVERAGE/COUNTIF; 200k formulas), in Node 22:
+
+| | |
+|---|---|
+| Load and calculate everything | 1.8 s |
+| Memory per formula | ~390 bytes |
+| Edit one cell (5 formulas reach it, incl. three over 100k rows) | 15 ms |
+| Edit A1 (reaches the whole 100k running total) | 0.25 s |
+| Edit a cell nothing reads | under 1 ms |
+
+Tests: `node tests/engine.test.mjs`.
