@@ -1,0 +1,585 @@
+// The grid: a canvas that draws only the cells in view, over a scroll area sized to the sheet, so
+// scrolling is the browser's own and a million rows cost what one screen costs. Selection, keys,
+// editing in place and column widths live here; the values come from the engine's Workbook.
+import { colName, toText, isError, moveFormula, MAX_ROWS, MAX_COLS } from './engine/index.js';
+
+const ROW_H = 24;
+const HEAD_W = 52; // row numbers
+const HEAD_H = 24; // column letters
+const COL_W = 100;
+const MIN_COL_W = 24;
+const FONT = '13px system-ui, -apple-system, "Segoe UI", sans-serif';
+
+/** Theme colours from CSS variables, read again when the colour scheme changes. */
+function palette(el) {
+  const s = getComputedStyle(el);
+  const v = (name, dflt) => s.getPropertyValue(name).trim() || dflt;
+  return {
+    bg: v('--grid-bg', '#fff'),
+    line: v('--grid-line', '#e3e1dc'),
+    head: v('--grid-head', '#f3f1ec'),
+    headText: v('--grid-head-text', '#6b675f'),
+    headActive: v('--grid-head-active', '#dfe9f7'),
+    text: v('--grid-text', '#1d1b18'),
+    error: v('--grid-error', '#c0392b'),
+    select: v('--grid-select', 'rgba(37, 99, 235, 0.12)'),
+    accent: v('--accent', '#2563eb'),
+  };
+}
+
+export class Grid {
+  /**
+   * @param {HTMLElement} host  an empty element the grid fills
+   * @param {import('./engine/index.js').Workbook} book
+   * @param {object} hooks  onSelect(), onCommit(entries) → error message or null, onStatus(text)
+   */
+  constructor(host, book, hooks = {}) {
+    this.book = book;
+    this.sheet = 0;
+    this.hooks = hooks;
+    this.widths = new Map(); // sheet → Map(col → width)
+    this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; // active cell (r, c) and the other corner (r2, c2)
+    this.editing = null; // { r, c, input }
+
+    host.classList.add('grid');
+    host.innerHTML = '';
+    this.wrap = document.createElement('div');
+    this.wrap.className = 'grid-scroll';
+    this.wrap.tabIndex = 0;
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'grid-canvas';
+    this.spacer = document.createElement('div');
+    this.spacer.className = 'grid-spacer';
+    this.wrap.append(this.canvas, this.spacer);
+    host.append(this.wrap);
+    this.ctx = this.canvas.getContext('2d');
+    this.colors = palette(host);
+
+    this.wrap.addEventListener('scroll', () => this.draw(), { passive: true });
+    this.wrap.addEventListener('mousedown', (e) => this.onMouseDown(e));
+    this.wrap.addEventListener('dblclick', (e) => this.onDoubleClick(e));
+    this.wrap.addEventListener('mousemove', (e) => this.onHover(e));
+    this.wrap.addEventListener('keydown', (e) => this.onKey(e));
+    this.wrap.addEventListener('copy', (e) => this.onCopy(e));
+    this.wrap.addEventListener('cut', (e) => { this.onCopy(e); this.clearSelection(); });
+    this.wrap.addEventListener('paste', (e) => this.onPaste(e));
+    new ResizeObserver(() => this.resize()).observe(this.wrap);
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { this.colors = palette(host); this.draw(); });
+    this.resize();
+  }
+
+  // ---- Geometry ----
+
+  width(c) {
+    const w = this.widths.get(this.sheet);
+    return (w && w.get(c)) || COL_W;
+  }
+
+  /** How many rows and columns the scroll area offers: what's used plus room to grow. */
+  extent() {
+    const used = this.book.usedArea(this.sheet);
+    const rows = Math.min(MAX_ROWS, Math.max(1000, used.r2 + 200, this.sel.r + 50, this.sel.r2 + 50));
+    const cols = Math.min(MAX_COLS, Math.max(52, used.c2 + 20, this.sel.c + 10, this.sel.c2 + 10));
+    return { rows, cols };
+  }
+
+  /** Left edge of a column (sheet coordinates, after the row header). Custom widths are few, so this sums them. */
+  colX(c) {
+    let x = c * COL_W;
+    const w = this.widths.get(this.sheet);
+    if (w) for (const [k, v] of w) if (k < c) x += v - COL_W;
+    return x;
+  }
+
+  /** The column at a sheet x (after the header). */
+  colAt(x) {
+    const w = this.widths.get(this.sheet);
+    if (!w || !w.size) return Math.max(0, Math.floor(x / COL_W));
+    let c = 0;
+    let left = 0;
+    // Jump over runs of default width, stepping only through the custom ones.
+    const custom = [...w.keys()].sort((a, b) => a - b);
+    for (const k of custom) {
+      const runEnd = left + (k - c) * COL_W;
+      if (x < runEnd) return c + Math.floor((x - left) / COL_W);
+      left = runEnd;
+      c = k;
+      if (x < left + this.width(k)) return k;
+      left += this.width(k);
+      c = k + 1;
+    }
+    return c + Math.floor((x - left) / COL_W);
+  }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = this.wrap.clientWidth;
+    const h = this.wrap.clientHeight;
+    this.view = { w, h };
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.canvas.style.width = w + 'px';
+    this.canvas.style.height = h + 'px';
+    this.canvas.style.marginBottom = -h + 'px';
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.draw();
+  }
+
+  // ---- Drawing ----
+
+  /** Redraws what's in view (cheap: only visible cells are touched). */
+  draw() {
+    const { ctx, colors } = this;
+    const { w, h } = this.view;
+    const { rows, cols } = this.extent();
+    this.spacer.style.width = HEAD_W + this.colX(cols) + 'px';
+    this.spacer.style.height = HEAD_H + rows * ROW_H + 'px';
+    const sx = this.wrap.scrollLeft;
+    const sy = this.wrap.scrollTop;
+    const r0 = Math.floor(sy / ROW_H);
+    const r1 = Math.min(rows - 1, Math.floor((sy + h - HEAD_H) / ROW_H));
+    const c0 = this.colAt(sx);
+    let c1 = c0;
+    while (c1 < cols - 1 && this.colX(c1 + 1) < sx + w - HEAD_W) c1++;
+    this.visible = { r0, r1, c0, c1 };
+
+    ctx.fillStyle = colors.bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.font = FONT;
+    ctx.textBaseline = 'middle';
+
+    const xOf = (c) => HEAD_W + this.colX(c) - sx;
+    const yOf = (r) => HEAD_H + r * ROW_H - sy;
+    const sel = this.range();
+
+    // Selection fill under the text.
+    const fx = xOf(sel.c1);
+    const fy = yOf(sel.r1);
+    const fw = xOf(sel.c2 + 1) - fx;
+    const fh = yOf(sel.r2 + 1) - fy;
+    if (sel.r1 !== sel.r2 || sel.c1 !== sel.c2) {
+      ctx.fillStyle = colors.select;
+      ctx.fillRect(fx, fy, fw, fh);
+    }
+
+    // Cells.
+    for (let c = c0; c <= c1; c++) {
+      const x = xOf(c);
+      const cw = this.width(c);
+      for (let r = r0; r <= r1; r++) {
+        const v = this.book.value(this.sheet, r, c);
+        if (v === null || v === '') continue;
+        this.drawValue(v, x, yOf(r), cw);
+      }
+    }
+
+    // Grid lines.
+    ctx.strokeStyle = colors.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let c = c0; c <= c1 + 1; c++) {
+      const x = Math.round(xOf(c)) + 0.5;
+      ctx.moveTo(x, HEAD_H);
+      ctx.lineTo(x, h);
+    }
+    for (let r = r0; r <= r1 + 1; r++) {
+      const y = Math.round(yOf(r)) + 0.5;
+      ctx.moveTo(HEAD_W, y);
+      ctx.lineTo(w, y);
+    }
+    ctx.stroke();
+
+    // Selection border and the active cell.
+    ctx.strokeStyle = colors.accent;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(Math.round(fx) + 1, Math.round(fy) + 1, Math.round(fw) - 1, Math.round(fh) - 1);
+    if (sel.r1 !== sel.r2 || sel.c1 !== sel.c2) {
+      const ax = xOf(this.sel.c);
+      const ay = yOf(this.sel.r);
+      ctx.fillStyle = colors.bg;
+      ctx.fillRect(ax + 2, ay + 2, this.width(this.sel.c) - 3, ROW_H - 3);
+      const v = this.book.value(this.sheet, this.sel.r, this.sel.c);
+      if (v !== null && v !== '') this.drawValue(v, ax, ay, this.width(this.sel.c));
+    }
+    // The fill handle in the corner.
+    ctx.fillStyle = colors.accent;
+    ctx.fillRect(Math.round(fx + fw) - 3, Math.round(fy + fh) - 3, 6, 6);
+
+    // Headers on top (they stay put while the cells scroll).
+    ctx.fillStyle = colors.head;
+    ctx.fillRect(0, 0, w, HEAD_H);
+    ctx.fillRect(0, 0, HEAD_W, h);
+    ctx.fillStyle = colors.headActive;
+    ctx.fillRect(Math.max(HEAD_W, fx), 0, Math.min(fw, w), HEAD_H);
+    ctx.fillRect(0, Math.max(HEAD_H, fy), HEAD_W, Math.min(fh, h));
+    ctx.fillStyle = colors.headText;
+    ctx.textAlign = 'center';
+    for (let c = c0; c <= c1; c++) ctx.fillText(colName(c), xOf(c) + this.width(c) / 2, HEAD_H / 2);
+    for (let r = r0; r <= r1; r++) ctx.fillText(String(r + 1), HEAD_W / 2, yOf(r) + ROW_H / 2);
+    ctx.strokeStyle = colors.line;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let c = c0; c <= c1 + 1; c++) {
+      const x = Math.round(xOf(c)) + 0.5;
+      if (x > HEAD_W) { ctx.moveTo(x, 0); ctx.lineTo(x, HEAD_H); }
+    }
+    for (let r = r0; r <= r1 + 1; r++) {
+      const y = Math.round(yOf(r)) + 0.5;
+      if (y > HEAD_H) { ctx.moveTo(0, y); ctx.lineTo(HEAD_W, y); }
+    }
+    ctx.moveTo(0, HEAD_H + 0.5); ctx.lineTo(w, HEAD_H + 0.5);
+    ctx.moveTo(HEAD_W + 0.5, 0); ctx.lineTo(HEAD_W + 0.5, h);
+    ctx.stroke();
+    ctx.fillStyle = colors.head;
+    ctx.fillRect(0, 0, HEAD_W, HEAD_H);
+    this.placeEditor();
+  }
+
+  // One value in its cell: numbers to the right, text to the left, TRUE/FALSE and errors centred.
+  drawValue(v, x, y, cw) {
+    const { ctx, colors } = this;
+    const s = isError(v) ? v.code : toText(v);
+    let align = 'left';
+    if (typeof v === 'number') align = 'right';
+    else if (typeof v === 'boolean' || isError(v)) align = 'center';
+    ctx.fillStyle = isError(v) ? colors.error : colors.text;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + 1, y, cw - 2, ROW_H);
+    ctx.clip();
+    let text = s;
+    // A number too wide for its column shows ### rather than a misleading part of it.
+    if (typeof v === 'number' && ctx.measureText(s).width > cw - 8) text = '#'.repeat(Math.max(1, Math.floor((cw - 8) / ctx.measureText('#').width)));
+    ctx.textAlign = align;
+    const tx = align === 'left' ? x + 4 : align === 'right' ? x + cw - 4 : x + cw / 2;
+    ctx.fillText(text, tx, y + ROW_H / 2 + 1);
+    ctx.restore();
+  }
+
+  // ---- Selection ----
+
+  /** The selected rectangle, corners in order. */
+  range() {
+    const s = this.sel;
+    return { r1: Math.min(s.r, s.r2), c1: Math.min(s.c, s.c2), r2: Math.max(s.r, s.r2), c2: Math.max(s.c, s.c2) };
+  }
+
+  select(r, c, extend = false) {
+    r = Math.max(0, Math.min(MAX_ROWS - 1, r));
+    c = Math.max(0, Math.min(MAX_COLS - 1, c));
+    if (extend) { this.sel.r2 = r; this.sel.c2 = c; } else this.sel = { r, c, r2: r, c2: c };
+    this.scrollTo(extend ? r : this.sel.r, extend ? c : this.sel.c);
+    this.draw();
+    this.hooks.onSelect?.();
+  }
+
+  /** Scrolls just enough to show a cell. */
+  scrollTo(r, c) {
+    const { w, h } = this.view;
+    const x = this.colX(c);
+    const y = r * ROW_H;
+    const cw = this.width(c);
+    if (x < this.wrap.scrollLeft) this.wrap.scrollLeft = x;
+    else if (x + cw > this.wrap.scrollLeft + w - HEAD_W) this.wrap.scrollLeft = x + cw - (w - HEAD_W);
+    if (y < this.wrap.scrollTop) this.wrap.scrollTop = y;
+    else if (y + ROW_H > this.wrap.scrollTop + h - HEAD_H) this.wrap.scrollTop = y + ROW_H - (h - HEAD_H);
+  }
+
+  /** Where a mouse event lands: { r, c } (-1 in a header), or a column edge to drag. */
+  hit(e) {
+    const rect = this.wrap.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const sx = x - HEAD_W + this.wrap.scrollLeft;
+    const r = y < HEAD_H ? -1 : Math.floor((y - HEAD_H + this.wrap.scrollTop) / ROW_H);
+    const c = x < HEAD_W ? -1 : this.colAt(sx);
+    let edge = -1;
+    if (y < HEAD_H && c >= 0) {
+      const right = this.colX(c + 1);
+      const left = this.colX(c);
+      if (Math.abs(sx - right) < 5) edge = c;
+      else if (Math.abs(sx - left) < 5 && c > 0) edge = c - 1;
+    }
+    return { r, c, edge, x, y };
+  }
+
+  onHover(e) {
+    if (this.dragging) return;
+    const h = this.hit(e);
+    this.wrap.style.cursor = h.edge >= 0 ? 'col-resize' : '';
+  }
+
+  onMouseDown(e) {
+    if (e.button !== 0 || e.target !== this.wrap && e.target !== this.canvas) return;
+    const h = this.hit(e);
+    // Clicks on the scrollbars land outside the drawn area.
+    if (h.x > this.view.w || h.y > this.view.h) return;
+    this.commitEdit();
+    e.preventDefault();
+    this.wrap.focus();
+    if (h.edge >= 0) return this.dragWidth(e, h.edge);
+    if (h.r < 0 && h.c < 0) {
+      this.sel = { r: 0, c: 0, r2: MAX_ROWS - 1, c2: MAX_COLS - 1 };
+    } else if (h.r < 0) {
+      if (e.shiftKey) { this.sel.c2 = h.c; this.sel.r = 0; this.sel.r2 = MAX_ROWS - 1; } else this.sel = { r: 0, c: h.c, r2: MAX_ROWS - 1, c2: h.c };
+    } else if (h.c < 0) {
+      if (e.shiftKey) { this.sel.r2 = h.r; this.sel.c = 0; this.sel.c2 = MAX_COLS - 1; } else this.sel = { r: h.r, c: 0, r2: h.r, c2: MAX_COLS - 1 };
+    } else {
+      this.select(h.r, h.c, e.shiftKey);
+    }
+    this.draw();
+    this.hooks.onSelect?.();
+    // Drag to extend.
+    const kind = h.r < 0 ? 'col' : h.c < 0 ? 'row' : 'cell';
+    this.dragging = true;
+    const move = (ev) => {
+      const m = this.hit(ev);
+      if (kind !== 'row' && m.c >= 0) this.sel.c2 = m.c;
+      if (kind !== 'col' && m.r >= 0) this.sel.r2 = m.r;
+      this.draw();
+      this.hooks.onSelect?.();
+    };
+    const up = () => {
+      this.dragging = false;
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  dragWidth(e, c) {
+    const start = e.clientX;
+    const was = this.width(c);
+    this.dragging = true;
+    const move = (ev) => this.setWidth(c, Math.max(MIN_COL_W, was + ev.clientX - start));
+    const up = () => {
+      this.dragging = false;
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      this.hooks.onLayout?.();
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  setWidth(c, px) {
+    if (!this.widths.has(this.sheet)) this.widths.set(this.sheet, new Map());
+    const w = this.widths.get(this.sheet);
+    if (Math.round(px) === COL_W) w.delete(c); else w.set(c, Math.round(px));
+    this.draw();
+  }
+
+  onDoubleClick(e) {
+    const h = this.hit(e);
+    if (h.edge >= 0) return this.autoWidth(h.edge);
+    if (h.r >= 0 && h.c >= 0) this.startEdit(null);
+  }
+
+  /** Fits a column to its widest value in view and nearby rows. */
+  autoWidth(c) {
+    const { ctx } = this;
+    ctx.font = FONT;
+    let best = MIN_COL_W;
+    const used = this.book.usedArea(this.sheet);
+    const last = Math.min(used.r2, 5000);
+    for (let r = 0; r <= last; r++) {
+      const v = this.book.value(this.sheet, r, c);
+      if (v === null || v === '') continue;
+      best = Math.max(best, ctx.measureText(isError(v) ? v.code : toText(v)).width + 12);
+    }
+    this.setWidth(c, best);
+    this.hooks.onLayout?.();
+  }
+
+  // ---- Keys ----
+
+  onKey(e) {
+    if (this.editing) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const { r, c } = this.sel;
+    const ext = e.shiftKey;
+    const at = ext ? { r: this.sel.r2, c: this.sel.c2 } : { r, c };
+    const page = Math.max(1, Math.floor((this.view.h - HEAD_H) / ROW_H) - 1);
+    const jump = (dr, dc) => (mod ? this.edge(at.r, at.c, dr, dc) : { r: at.r + dr, c: at.c + dc });
+    let to = null;
+    switch (e.key) {
+      case 'ArrowUp': to = jump(-1, 0); break;
+      case 'ArrowDown': to = jump(1, 0); break;
+      case 'ArrowLeft': to = jump(0, -1); break;
+      case 'ArrowRight': to = jump(0, 1); break;
+      case 'PageUp': to = { r: at.r - page, c: at.c }; break;
+      case 'PageDown': to = { r: at.r + page, c: at.c }; break;
+      case 'Home': to = mod ? { r: 0, c: 0 } : { r: at.r, c: 0 }; break;
+      case 'End': { const u = this.book.usedArea(this.sheet); to = mod ? { r: Math.max(0, u.r2), c: Math.max(0, u.c2) } : { r: at.r, c: Math.max(0, u.c2) }; break; }
+      case 'Tab': e.preventDefault(); this.select(r, c + (e.shiftKey ? -1 : 1)); return;
+      case 'Enter': e.preventDefault(); if (e.shiftKey) this.select(r - 1, c); else this.startEdit(null); return;
+      case 'F2': e.preventDefault(); this.startEdit(null); return;
+      case 'Delete': case 'Backspace': e.preventDefault(); this.clearSelection(); return;
+      case 'Escape': this.select(r, c); return;
+      default:
+        if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); this.sel = { r: 0, c: 0, r2: MAX_ROWS - 1, c2: MAX_COLS - 1 }; this.draw(); this.hooks.onSelect?.(); return; }
+        if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); this.hooks.onUndo?.(e.shiftKey); return; }
+        if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.hooks.onUndo?.(true); return; }
+        if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.hooks.onFill?.('down'); return; }
+        if (mod && e.key.toLowerCase() === 'r') { e.preventDefault(); this.hooks.onFill?.('right'); return; }
+        // Typing a character starts editing with it (replacing what was there).
+        if (e.key.length === 1 && !mod && !e.altKey) { e.preventDefault(); this.startEdit(e.key); }
+        return;
+    }
+    e.preventDefault();
+    this.select(to.r, to.c, ext);
+  }
+
+  /** Ctrl+arrow: the edge of the block of filled cells, or the next filled cell. */
+  edge(r, c, dr, dc) {
+    const filled = (rr, cc) => { const v = this.book.value(this.sheet, rr, cc); return v !== null && v !== ''; };
+    const inside = (rr, cc) => rr >= 0 && cc >= 0 && rr < MAX_ROWS && cc < MAX_COLS;
+    const used = this.book.usedArea(this.sheet);
+    let rr = r + dr;
+    let cc = c + dc;
+    if (!inside(rr, cc)) return { r, c };
+    if (filled(r, c) && filled(rr, cc)) {
+      while (inside(rr + dr, cc + dc) && filled(rr + dr, cc + dc)) { rr += dr; cc += dc; }
+      return { r: rr, c: cc };
+    }
+    while (inside(rr, cc) && !filled(rr, cc)) {
+      // Past the used area there's nothing more: stop at the sheet's edge in that direction.
+      if ((dr > 0 && rr > used.r2) || (dc > 0 && cc > used.c2)) return { r: dr > 0 ? MAX_ROWS - 1 : rr, c: dc > 0 ? MAX_COLS - 1 : cc };
+      rr += dr; cc += dc;
+    }
+    return inside(rr, cc) ? { r: rr, c: cc } : { r: Math.max(0, Math.min(MAX_ROWS - 1, rr)), c: Math.max(0, Math.min(MAX_COLS - 1, cc)) };
+  }
+
+  // ---- Editing ----
+
+  /** Opens the editor on the active cell: with `text` to start fresh, or null to edit what's there. */
+  startEdit(text) {
+    const { r, c } = this.sel;
+    const input = document.createElement('input');
+    input.className = 'grid-editor';
+    input.spellcheck = false;
+    input.value = text === null ? this.book.input(this.sheet, r, c) : text;
+    this.editing = { r, c, input };
+    this.wrap.parentElement.append(input);
+    this.placeEditor();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); if (this.commitEdit()) this.select(r + (e.shiftKey ? -1 : 1), c); }
+      else if (e.key === 'Tab') { e.preventDefault(); if (this.commitEdit()) this.select(r, c + (e.shiftKey ? -1 : 1)); }
+      else if (e.key === 'Escape') { e.preventDefault(); this.cancelEdit(); }
+    });
+    input.addEventListener('input', () => this.hooks.onEditing?.(input.value));
+    // Leaving for the formula bar keeps editing; leaving anywhere else saves.
+    input.addEventListener('blur', (e) => {
+      if (this.keepEditor || (e.relatedTarget && e.relatedTarget.dataset && 'keepsEdit' in e.relatedTarget.dataset)) return;
+      if (this.editing && this.editing.input === input) this.commitEdit();
+    });
+    this.hooks.onEditing?.(input.value);
+  }
+
+  placeEditor() {
+    if (!this.editing) return;
+    const { r, c, input } = this.editing;
+    const x = HEAD_W + this.colX(c) - this.wrap.scrollLeft;
+    const y = HEAD_H + r * ROW_H - this.wrap.scrollTop;
+    input.style.left = this.wrap.offsetLeft + x + 'px';
+    input.style.top = this.wrap.offsetTop + y + 'px';
+    input.style.minWidth = this.width(c) + 1 + 'px';
+    input.style.height = ROW_H + 1 + 'px';
+  }
+
+  /** The text being typed, so the formula bar can follow it (or set it). */
+  get editText() { return this.editing ? this.editing.input.value : null; }
+  set editText(v) { if (this.editing) this.editing.input.value = v; }
+
+  /** Saves what's in the editor. False (editor stays open) when the formula can't be read. */
+  commitEdit() {
+    if (!this.editing) return true;
+    const { r, c, input } = this.editing;
+    const error = this.hooks.onCommit?.([[this.sheet, r, c, input.value]]);
+    if (error) {
+      this.hooks.onStatus?.(error);
+      input.focus();
+      return false;
+    }
+    this.closeEditor();
+    return true;
+  }
+
+  cancelEdit() {
+    this.closeEditor();
+    this.hooks.onSelect?.();
+  }
+
+  closeEditor() {
+    if (!this.editing) return;
+    const { input } = this.editing;
+    this.editing = null;
+    input.remove();
+    this.wrap.focus();
+    this.draw();
+  }
+
+  clearSelection() {
+    const g = this.range();
+    const used = this.book.usedArea(this.sheet);
+    const entries = [];
+    for (let r = g.r1; r <= Math.min(g.r2, used.r2); r++) {
+      for (let c = g.c1; c <= Math.min(g.c2, used.c2); c++) {
+        if (this.book.input(this.sheet, r, c) !== '') entries.push([this.sheet, r, c, '']);
+      }
+    }
+    if (entries.length) this.hooks.onCommit?.(entries);
+  }
+
+  // ---- Clipboard (tab-separated text, so it pastes into and from other spreadsheets) ----
+
+  onCopy(e) {
+    if (this.editing) return;
+    const g = this.range();
+    const used = this.book.usedArea(this.sheet);
+    const lines = [];
+    for (let r = g.r1; r <= Math.min(g.r2, used.r2); r++) {
+      const row = [];
+      for (let c = g.c1; c <= Math.min(g.c2, used.c2); c++) row.push(this.book.input(this.sheet, r, c));
+      lines.push(row.join('\t'));
+    }
+    const text = lines.join('\n');
+    e.clipboardData.setData('text/plain', text);
+    this.copied = { text, r: g.r1, c: g.c1 }; // pasting it here again moves its formulas
+    e.preventDefault();
+    this.hooks.onStatus?.('Copied ' + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) + ' cells.');
+  }
+
+  onPaste(e) {
+    if (this.editing) return;
+    const text = e.clipboardData.getData('text/plain');
+    if (!text) return;
+    e.preventDefault();
+    const rows = text.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').map((l) => l.split('\t'));
+    const { r1, c1 } = this.range();
+    const entries = [];
+    const own = this.copied && this.copied.text === text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+    const move = (v) => { if (!own) return v; try { return moveFormula(v, r1 - this.copied.r, c1 - this.copied.c); } catch { return v; } };
+    rows.forEach((row, i) => row.forEach((v, j) => entries.push([this.sheet, r1 + i, c1 + j, move(v)])));
+    const error = this.hooks.onCommit?.(entries);
+    if (error) this.hooks.onStatus?.(error);
+    else this.sel = { r: r1, c: c1, r2: r1 + rows.length - 1, c2: c1 + Math.max(...rows.map((x) => x.length)) - 1 };
+    this.draw();
+  }
+
+  /** Shows another sheet. */
+  showSheet(id) {
+    this.commitEdit();
+    this.sheet = id;
+    this.sel = { r: 0, c: 0, r2: 0, c2: 0 };
+    this.wrap.scrollTop = 0;
+    this.wrap.scrollLeft = 0;
+    this.draw();
+    this.hooks.onSelect?.();
+  }
+
+  focus() { this.wrap.focus(); }
+}

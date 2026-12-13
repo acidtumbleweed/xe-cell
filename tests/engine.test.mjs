@@ -1,5 +1,5 @@
 // Engine tests: node tests/engine.test.mjs
-import { Workbook, FormulaError, ERR, parseA1, a1, colName, colIndex, parse, toText } from '../public/js/engine/index.js';
+import { Workbook, FormulaError, ERR, parseA1, a1, colName, colIndex, parse, toText, moveFormula, unparse } from '../public/js/engine/index.js';
 
 let passed = 0;
 let failed = 0;
@@ -213,6 +213,20 @@ test('custom functions defined later reach formulas written before', () => {
   eq(t.get('A1'), ERR.NAME);
   t.b.defineFunction('TRIPLE', ([x]) => x * 3);
   eq(t.get('A1'), 6);
+});
+
+test('moving formulas (copy, fill)', () => {
+  eq(moveFormula('=A1*$B$1+B$2+$C3', 1, 1), '=B2*$B$1+C$2+$C4');
+  eq(moveFormula('=SUM(A1:A3)', 2, 0), '=SUM(A3:A5)');
+  eq(moveFormula('=SUM(A:A)', 0, 1), '=SUM(B:B)');
+  eq(moveFormula("='My data'!A1", 1, 0), "='My data'!A2");
+  eq(moveFormula('=A1', -1, 0), '=#REF!');
+  eq(moveFormula('12', 1, 1), '12');
+  for (const f of ['1-(2-3)', '(1+2)*3', '-A1^2', '2^3^2', 'IF(A1,,"x""y")', '10%', 'A1&"b"', '(1+2)%']) {
+    const back = unparse(parse(f));
+    eq(unparse(parse(back)), back, f);
+    eq(calc('=' + back), calc('=' + f), f);
+  }
 });
 
 console.log(passed + ' passed, ' + failed + ' failed');

@@ -18,3 +18,6 @@ must not reach the disk).
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
 - Tests (keep green): `node tests/engine.test.mjs`.
+- **Grid** (`public/js/grid.js`: canvas, selection, keys, editor, clipboard) + `public/js/app.js` (undo, formula
+  bar, tabs, autosave: debounced, and on `pagehide`). Browser check:
+  `php -S 127.0.0.1:8200 -t public public/index.php` + Playwright.

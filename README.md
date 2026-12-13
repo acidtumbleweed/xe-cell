@@ -46,3 +46,15 @@ whole-column SUM/AVERAGE/COUNTIF; 200k formulas), in Node 22:
 | Edit a cell nothing reads | under 1 ms |
 
 Tests: `node tests/engine.test.mjs`.
+
+## The grid
+
+`public/js/grid.js` draws only the visible cells on a canvas (native scroll bars, HiDPI); `public/js/app.js`
+wires it to the workbook with undo/redo, the formula bar, the name box (type a cell or range to jump), sheet
+tabs and a summary of the selection. The book autosaves in the window (localStorage) for now.
+
+Keys: arrows, Ctrl+arrows (to the edge of data), Page Up/Down, Home/End, Tab/Enter, F2 or typing to edit,
+Esc to cancel, Delete, Ctrl+A, Ctrl+Z/Y, Ctrl+D/R (fill down/right), Ctrl+C/X/V (TSV; formulas pasted inside
+the app move their references). Drag a column edge to resize, double-click it to fit.
+
+Run it in a browser: `php -S 127.0.0.1:8200 -t public public/index.php`.

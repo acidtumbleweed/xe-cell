@@ -2,4 +2,4 @@
 export { Workbook, FormulaError } from './workbook.js';
 export { ERR, CellError, isError, toText, formatNumber, parseInput } from './values.js';
 export { a1, colName, colIndex, parseA1, parseRange, keyOf, sheetOfKey, rowOfKey, colOfKey, MAX_ROWS, MAX_COLS } from './address.js';
-export { parse } from './parser.js';
+export { parse, unparse, moveFormula } from './parser.js';

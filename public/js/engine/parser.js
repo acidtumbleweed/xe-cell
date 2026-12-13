@@ -1,6 +1,6 @@
 // Formula text (without the leading "=") → a syntax tree.
 // Nodes: num, str, bool, err, ref, range, name, call, un (unary -/+), pct (postfix %), bin.
-import { parseA1, colIndex, MAX_ROWS, MAX_COLS } from './address.js';
+import { parseA1, colIndex, colName, MAX_ROWS, MAX_COLS } from './address.js';
 import { errorOf } from './values.js';
 
 /** A formula that can't be read; `at` is the character it stopped at. */
@@ -208,4 +208,68 @@ export function parse(src) {
   const tree = expr(0);
   if (peek().t !== 'end') throw new FormulaError('Unexpected "' + (peek().v ?? peek().t) + '".', peek().at);
   return tree;
+}
+
+// ---- Back to text ----
+
+const PREC = { ...BINARY };
+
+/**
+ * A tree back to formula text (no "="), with relative references moved by (dr, dc): copying or
+ * filling a formula. A reference pushed off the sheet becomes #REF!.
+ */
+export function unparse(n, dr = 0, dc = 0) {
+  const sheet = (s) => (s === null || s === undefined ? '' : (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(s) ? s : "'" + s.replace(/'/g, "''") + "'") + '!');
+  const row = (r, abs) => { const x = abs ? r : r + dr; return x < 0 || x >= MAX_ROWS ? null : (abs ? '$' : '') + (x + 1); };
+  const col = (c, abs) => { const x = abs ? c : c + dc; return x < 0 || x >= MAX_COLS ? null : (abs ? '$' : '') + colName(x); };
+  const wrap = (child, bp) => {
+    const s = unparse(child, dr, dc);
+    return child.t === 'bin' && PREC[child.op] < bp ? '(' + s + ')' : s;
+  };
+  switch (n.t) {
+    case 'num': return String(n.v);
+    case 'str': return '"' + n.v.replace(/"/g, '""') + '"';
+    case 'bool': return n.v ? 'TRUE' : 'FALSE';
+    case 'err': return n.v.code;
+    case 'missing': return '';
+    case 'name': return n.name;
+    case 'ref': {
+      const c = col(n.c, n.absC);
+      const r = row(n.r, n.absR);
+      return c === null || r === null ? '#REF!' : sheet(n.sheet) + c + r;
+    }
+    case 'range': {
+      const wholeCols = n.r1 === 0 && n.r2 === MAX_ROWS - 1 && n.absR1 && n.absR2;
+      const wholeRows = n.c1 === 0 && n.c2 === MAX_COLS - 1 && n.absC1 && n.absC2;
+      if (wholeCols) {
+        const a = col(n.c1, n.absC1);
+        const b = col(n.c2, n.absC2);
+        return a === null || b === null ? '#REF!' : sheet(n.sheet) + a + ':' + b;
+      }
+      if (wholeRows) {
+        const a = row(n.r1, n.absR1);
+        const b = row(n.r2, n.absR2);
+        return a === null || b === null ? '#REF!' : sheet(n.sheet) + a + ':' + b;
+      }
+      const parts = [col(n.c1, n.absC1), row(n.r1, n.absR1), col(n.c2, n.absC2), row(n.r2, n.absR2)];
+      if (parts.includes(null)) return '#REF!';
+      return sheet(n.sheet) + parts[0] + parts[1] + ':' + parts[2] + parts[3];
+    }
+    case 'un': return n.op + wrap(n.a, UNARY);
+    case 'pct': return wrap(n.a, POSTFIX) + '%';
+    case 'bin': {
+      const bp = PREC[n.op];
+      // Left-associative: the right side needs brackets at the same level (1-(2-3)).
+      const right = n.b.t === 'bin' && PREC[n.b.op] <= bp ? '(' + unparse(n.b, dr, dc) + ')' : unparse(n.b, dr, dc);
+      return wrap(n.a, bp) + n.op + right;
+    }
+    case 'call': return n.name + '(' + n.args.map((a) => unparse(a, dr, dc)).join(',') + ')';
+  }
+  return '';
+}
+
+/** Formula text (with or without "=") moved by rows/cols, as when copying it; plain values come back as they are. */
+export function moveFormula(text, dr, dc) {
+  if (typeof text !== 'string' || text.length < 2 || text[0] !== '=') return text;
+  return '=' + unparse(parse(text.slice(1)), dr, dc);
 }
