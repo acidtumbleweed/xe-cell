@@ -1,5 +1,25 @@
 <layout title="xe-cell">
     <div class="app">
+        <div class="ribbon" id="format-bar" role="toolbar" aria-label="Format">
+            <select id="fmt-style" title="Cell style" aria-label="Cell style"></select>
+            <select id="fmt-size" title="Text size" aria-label="Text size"></select>
+            <span class="sep"></span>
+            <button type="button" data-fmt="b" title="Bold (Ctrl+B)"><b>B</b></button>
+            <button type="button" data-fmt="i" title="Italic (Ctrl+I)"><i>I</i></button>
+            <button type="button" data-fmt="u" title="Underline (Ctrl+U)"><u>U</u></button>
+            <button type="button" data-fmt="s" title="Strikethrough (Ctrl+5)"><s>S</s></button>
+            <span class="sep"></span>
+            <button type="button" data-menu="color" title="Text colour" class="swatch-btn"><span class="glyph">A</span><span class="bar-swatch" id="color-swatch"></span></button>
+            <button type="button" data-menu="fill" title="Fill colour" class="swatch-btn"><span class="glyph">◧</span><span class="bar-swatch" id="fill-swatch"></span></button>
+            <button type="button" data-menu="border" title="Borders" class="swatch-btn"><span class="glyph">▦</span><span class="bar-swatch" id="border-swatch"></span></button>
+            <span class="sep"></span>
+            <button type="button" data-align="left" title="Align left">⯇</button>
+            <button type="button" data-align="center" title="Centre">≡</button>
+            <button type="button" data-align="right" title="Align right">⯈</button>
+            <span class="sep"></span>
+            <button type="button" id="fmt-clear" title="Clear formatting">⌫</button>
+        </div>
+        <div class="menu" id="fmt-menu" hidden></div>
         <header class="bar">
             <div class="tools">
                 <button type="button" id="undo" title="Undo (Ctrl+Z)">↶</button>

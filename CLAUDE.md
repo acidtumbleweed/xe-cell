@@ -17,7 +17,9 @@ must not reach the disk).
   Rerun `node benchmarks/engine.mjs` after changing the engine and update README's numbers.
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
-- Tests (keep green): `node tests/engine.test.mjs`.
+- Tests (keep green): `node tests/engine.test.mjs` and `node tests/formats.test.mjs`.
 - **Grid** (`public/js/grid.js`: canvas, selection, keys, editor, clipboard) + `public/js/app.js` (undo, formula
-  bar, tabs, autosave: debounced, and on `pagehide`). Browser check:
+  bar, tabs, autosave: debounced, and on `pagehide`). Formats = `public/js/formats.js` (interned looks per
+  cell, `apply` returns undo changes; a new format field = `KEYS` + drawing in `Grid.draw/drawValue` + the toolbar).
+  pages/ changed = rebuild: `vendor/bin/phpxe build pages build --config=phpxe.json --format=php`. Browser check:
   `php -S 127.0.0.1:8200 -t public public/index.php` + Playwright.

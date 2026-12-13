@@ -2,6 +2,7 @@
 // scrolling is the browser's own and a million rows cost what one screen costs. Selection, keys,
 // editing in place and column widths live here; the values come from the engine's Workbook.
 import { colName, toText, isError, moveFormula, MAX_ROWS, MAX_COLS } from './engine/index.js';
+import { Formats } from './formats.js';
 
 const ROW_H = 24;
 const HEAD_W = 52; // row numbers
@@ -37,6 +38,7 @@ export class Grid {
     this.book = book;
     this.sheet = 0;
     this.hooks = hooks;
+    this.formats = hooks.formats || new Formats(); // cell looks (formats.js)
     this.widths = new Map(); // sheet → Map(col → width)
     this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; // active cell (r, c) and the other corner (r2, c2)
     this.editing = null; // { r, c, input }
@@ -152,6 +154,20 @@ export class Grid {
     const yOf = (r) => HEAD_H + r * ROW_H - sy;
     const sel = this.range();
 
+    const fm = this.formats.sheet(this.sheet);
+    const styles = this.formats.styles;
+    const fmtAt = fm ? (r, c) => styles[fm.get(r * MAX_COLS + c) || 0] : () => styles[0];
+
+    // Cell backgrounds.
+    if (fm) {
+      for (let c = c0; c <= c1; c++) {
+        for (let r = r0; r <= r1; r++) {
+          const f = fmtAt(r, c);
+          if (f.fill) { ctx.fillStyle = f.fill; ctx.fillRect(xOf(c), yOf(r), this.width(c), ROW_H); }
+        }
+      }
+    }
+
     // Selection fill under the text.
     const fx = xOf(sel.c1);
     const fy = yOf(sel.r1);
@@ -169,7 +185,7 @@ export class Grid {
       for (let r = r0; r <= r1; r++) {
         const v = this.book.value(this.sheet, r, c);
         if (v === null || v === '') continue;
-        this.drawValue(v, x, yOf(r), cw);
+        this.drawValue(v, x, yOf(r), cw, fmtAt(r, c));
       }
     }
 
@@ -189,6 +205,29 @@ export class Grid {
     }
     ctx.stroke();
 
+    // Cell borders over the grid lines.
+    if (fm) {
+      ctx.lineWidth = 1;
+      const line = (color, x1, y1, x2, y2) => {
+        ctx.strokeStyle = color === 1 ? colors.text : color;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      };
+      for (let c = c0; c <= c1; c++) {
+        const x = Math.round(xOf(c)) + 0.5;
+        const x2 = Math.round(xOf(c + 1)) + 0.5;
+        for (let r = r0; r <= r1; r++) {
+          const f = fmtAt(r, c);
+          if (!(f.bt || f.br || f.bb || f.bl)) continue;
+          const y = Math.round(yOf(r)) + 0.5;
+          const y2 = Math.round(yOf(r + 1)) + 0.5;
+          if (f.bt) line(f.bt, x - 0.5, y, x2 + 0.5, y);
+          if (f.bb) line(f.bb, x - 0.5, y2, x2 + 0.5, y2);
+          if (f.bl) line(f.bl, x, y - 0.5, x, y2 + 0.5);
+          if (f.br) line(f.br, x2, y - 0.5, x2, y2 + 0.5);
+        }
+      }
+    }
+
     // Selection border and the active cell.
     ctx.strokeStyle = colors.accent;
     ctx.lineWidth = 2;
@@ -196,10 +235,11 @@ export class Grid {
     if (sel.r1 !== sel.r2 || sel.c1 !== sel.c2) {
       const ax = xOf(this.sel.c);
       const ay = yOf(this.sel.r);
-      ctx.fillStyle = colors.bg;
+      const af = fmtAt(this.sel.r, this.sel.c);
+      ctx.fillStyle = af.fill || colors.bg;
       ctx.fillRect(ax + 2, ay + 2, this.width(this.sel.c) - 3, ROW_H - 3);
       const v = this.book.value(this.sheet, this.sel.r, this.sel.c);
-      if (v !== null && v !== '') this.drawValue(v, ax, ay, this.width(this.sel.c));
+      if (v !== null && v !== '') this.drawValue(v, ax, ay, this.width(this.sel.c), af);
     }
     // The fill handle in the corner.
     ctx.fillStyle = colors.accent;
@@ -212,6 +252,7 @@ export class Grid {
     ctx.fillStyle = colors.headActive;
     ctx.fillRect(Math.max(HEAD_W, fx), 0, Math.min(fw, w), HEAD_H);
     ctx.fillRect(0, Math.max(HEAD_H, fy), HEAD_W, Math.min(fh, h));
+    ctx.font = FONT;
     ctx.fillStyle = colors.headText;
     ctx.textAlign = 'center';
     for (let c = c0; c <= c1; c++) ctx.fillText(colName(c), xOf(c) + this.width(c) / 2, HEAD_H / 2);
@@ -236,13 +277,15 @@ export class Grid {
   }
 
   // One value in its cell: numbers to the right, text to the left, TRUE/FALSE and errors centred.
-  drawValue(v, x, y, cw) {
+  drawValue(v, x, y, cw, f = this.formats.styles[0]) {
     const { ctx, colors } = this;
     const s = isError(v) ? v.code : toText(v);
     let align = 'left';
     if (typeof v === 'number') align = 'right';
     else if (typeof v === 'boolean' || isError(v)) align = 'center';
-    ctx.fillStyle = isError(v) ? colors.error : colors.text;
+    if (f.align) align = f.align;
+    ctx.font = f === this.formats.styles[0] ? FONT : Formats.font(f);
+    ctx.fillStyle = isError(v) ? colors.error : f.color || colors.text;
     ctx.save();
     ctx.beginPath();
     ctx.rect(x + 1, y, cw - 2, ROW_H);
@@ -253,6 +296,13 @@ export class Grid {
     ctx.textAlign = align;
     const tx = align === 'left' ? x + 4 : align === 'right' ? x + cw - 4 : x + cw / 2;
     ctx.fillText(text, tx, y + ROW_H / 2 + 1);
+    if (f.u || f.s) {
+      const tw = ctx.measureText(text).width;
+      const left = align === 'left' ? tx : align === 'right' ? tx - tw : tx - tw / 2;
+      const size = f.size || 13;
+      ctx.fillRect(left, Math.round(f.s ? y + ROW_H / 2 + 1 : y + ROW_H / 2 + size / 2 + 1), tw, Math.max(1, Math.round(size / 13)));
+      if (f.u && f.s) ctx.fillRect(left, Math.round(y + ROW_H / 2 + size / 2 + 1), tw, 1);
+    }
     ctx.restore();
   }
 
@@ -310,6 +360,7 @@ export class Grid {
   }
 
   onMouseDown(e) {
+    this.tabFrom = null;
     if (e.button !== 0 || e.target !== this.wrap && e.target !== this.canvas) return;
     const h = this.hit(e);
     // Clicks on the scrollbars land outside the drawn area.
@@ -412,8 +463,8 @@ export class Grid {
       case 'PageDown': to = { r: at.r + page, c: at.c }; break;
       case 'Home': to = mod ? { r: 0, c: 0 } : { r: at.r, c: 0 }; break;
       case 'End': { const u = this.book.usedArea(this.sheet); to = mod ? { r: Math.max(0, u.r2), c: Math.max(0, u.c2) } : { r: at.r, c: Math.max(0, u.c2) }; break; }
-      case 'Tab': e.preventDefault(); this.select(r, c + (e.shiftKey ? -1 : 1)); return;
-      case 'Enter': e.preventDefault(); if (e.shiftKey) this.select(r - 1, c); else this.startEdit(null); return;
+      case 'Tab': e.preventDefault(); this.tab(r, c, e.shiftKey); return;
+      case 'Enter': e.preventDefault(); this.enter(r, e.shiftKey); return;
       case 'F2': e.preventDefault(); this.startEdit(null); return;
       case 'Delete': case 'Backspace': e.preventDefault(); this.clearSelection(); return;
       case 'Escape': this.select(r, c); return;
@@ -421,6 +472,7 @@ export class Grid {
         if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); this.sel = { r: 0, c: 0, r2: MAX_ROWS - 1, c2: MAX_COLS - 1 }; this.draw(); this.hooks.onSelect?.(); return; }
         if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); this.hooks.onUndo?.(e.shiftKey); return; }
         if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); this.hooks.onUndo?.(true); return; }
+        if (mod && !e.shiftKey && ['b', 'i', 'u', '5'].includes(e.key.toLowerCase())) { e.preventDefault(); this.hooks.onFormat?.(e.key === '5' ? 's' : e.key.toLowerCase()); return; }
         if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); this.hooks.onFill?.('down'); return; }
         if (mod && e.key.toLowerCase() === 'r') { e.preventDefault(); this.hooks.onFill?.('right'); return; }
         // Typing a character starts editing with it (replacing what was there).
@@ -429,6 +481,20 @@ export class Grid {
     }
     e.preventDefault();
     this.select(to.r, to.c, ext);
+  }
+
+  /** Tab moves right (Shift: left) and remembers where a row of typing began. */
+  tab(r, c, back) {
+    if (this.tabFrom?.r !== r) this.tabFrom = { r, c };
+    this.select(r, c + (back ? -1 : 1));
+    this.tabFrom = { r, c: this.tabFrom.c };
+  }
+
+  /** Enter moves down (Shift: up), back to the column a run of Tabs started in. */
+  enter(r, up) {
+    const c = this.tabFrom?.r === r ? this.tabFrom.c : this.sel.c;
+    this.tabFrom = null;
+    this.select(r + (up ? -1 : 1), c);
   }
 
   /** Ctrl+arrow: the edge of the block of filled cells, or the next filled cell. */
@@ -454,7 +520,7 @@ export class Grid {
   // ---- Editing ----
 
   /** Opens the editor on the active cell: with `text` to start fresh, or null to edit what's there. */
-  startEdit(text) {
+  startEdit(text, { focus = true } = {}) {
     const { r, c } = this.sel;
     const input = document.createElement('input');
     input.className = 'grid-editor';
@@ -463,11 +529,13 @@ export class Grid {
     this.editing = { r, c, input };
     this.wrap.parentElement.append(input);
     this.placeEditor();
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
+    if (focus) {
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); if (this.commitEdit()) this.select(r + (e.shiftKey ? -1 : 1), c); }
-      else if (e.key === 'Tab') { e.preventDefault(); if (this.commitEdit()) this.select(r, c + (e.shiftKey ? -1 : 1)); }
+      if (e.key === 'Enter') { e.preventDefault(); if (this.commitEdit()) this.enter(r, e.shiftKey); }
+      else if (e.key === 'Tab') { e.preventDefault(); if (this.commitEdit()) this.tab(r, c, e.shiftKey); }
       else if (e.key === 'Escape') { e.preventDefault(); this.cancelEdit(); }
     });
     input.addEventListener('input', () => this.hooks.onEditing?.(input.value));
@@ -548,7 +616,12 @@ export class Grid {
     }
     const text = lines.join('\n');
     e.clipboardData.setData('text/plain', text);
-    this.copied = { text, r: g.r1, c: g.c1 }; // pasting it here again moves its formulas
+    const looks = [];
+    for (let r = g.r1; r <= Math.min(g.r2, Math.max(used.r2, g.r1)); r++) {
+      for (let c = g.c1; c <= Math.min(g.c2, Math.max(used.c2, g.c1)); c++) looks.push(this.formats.idAt(this.sheet, r, c));
+    }
+    const width = Math.min(g.c2, Math.max(used.c2, g.c1)) - g.c1 + 1;
+    this.copied = { text, r: g.r1, c: g.c1, looks, width }; // pasting it here again moves its formulas and looks
     e.preventDefault();
     this.hooks.onStatus?.('Copied ' + (g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) + ' cells.');
   }
@@ -565,6 +638,11 @@ export class Grid {
     const move = (v) => { if (!own) return v; try { return moveFormula(v, r1 - this.copied.r, c1 - this.copied.c); } catch { return v; } };
     rows.forEach((row, i) => row.forEach((v, j) => entries.push([this.sheet, r1 + i, c1 + j, move(v)])));
     const error = this.hooks.onCommit?.(entries);
+    if (!error && own && this.copied.looks.some(Boolean)) {
+      const { looks, width } = this.copied;
+      const g = { r1, c1, r2: r1 + looks.length / width - 1, c2: c1 + width - 1 };
+      this.hooks.onFormatCells?.(g, (f, r, c) => this.formats.styles[looks[(r - r1) * width + (c - c1)]]);
+    }
     if (error) this.hooks.onStatus?.(error);
     else this.sel = { r: r1, c: c1, r2: r1 + rows.length - 1, c2: c1 + Math.max(...rows.map((x) => x.length)) - 1 };
     this.draw();

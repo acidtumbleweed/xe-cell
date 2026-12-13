@@ -57,4 +57,9 @@ Keys: arrows, Ctrl+arrows (to the edge of data), Page Up/Down, Home/End, Tab/Ent
 Esc to cancel, Delete, Ctrl+A, Ctrl+Z/Y, Ctrl+D/R (fill down/right), Ctrl+C/X/V (TSV; formulas pasted inside
 the app move their references). Drag a column edge to resize, double-click it to fit.
 
+Formatting (the toolbar above the formula bar): cell styles (Title, Headings, Total, Good, Bad, Neutral,
+Note, Input), text size, bold/italic/underline/strike (Ctrl+B/I/U/5), text and fill colours, borders (all,
+outside, inside, one side, none; in any colour), alignment, and clear. Looks are stored once and shared
+(`public/js/formats.js`), undo covers them, and pasting cells copied in the app carries them along.
+
 Run it in a browser: `php -S 127.0.0.1:8200 -t public public/index.php`.

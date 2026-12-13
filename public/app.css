@@ -35,7 +35,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
-.app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+.app { display: grid; grid-template-rows: auto auto 1fr auto; height: 100vh; }
 
 .bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .tools { display: flex; gap: 2px; }
@@ -61,3 +61,22 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .tab.add { padding: 0 10px; font-size: 16px; }
 .status { flex: 1; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .summary { color: var(--muted); white-space: pre; }
+
+.ribbon { display: flex; align-items: center; gap: 2px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.ribbon button, .ribbon select { height: 28px; min-width: 30px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text); font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; }
+.ribbon select { border-color: var(--border); background: var(--grid-bg); font-size: 13px; }
+.ribbon button:hover { background: var(--bg); border-color: var(--border); }
+.ribbon button[aria-pressed="true"] { background: var(--grid-head-active); border-color: var(--accent); }
+.ribbon .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--border); }
+.swatch-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.swatch-btn .glyph { line-height: 1; }
+.bar-swatch { display: block; width: 16px; height: 3px; border-radius: 1px; outline: 1px solid var(--border); }
+.menu { position: fixed; z-index: 10; min-width: 180px; padding: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18); display: flex; flex-direction: column; gap: 2px; }
+.menu[hidden] { display: none; }
+.menu .item { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: 0; border-radius: 5px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.menu .item:hover { background: var(--bg); }
+.menu .item input[type="color"] { width: 28px; height: 20px; padding: 0; border: 0; background: none; }
+.menu-head { padding: 6px 8px 2px; color: var(--muted); font-size: 12px; }
+.swatches { display: grid; grid-template-columns: repeat(6, 22px); gap: 4px; padding: 4px 8px; }
+.swatches .sw { width: 22px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.swatches .sw.on { outline: 2px solid var(--accent); outline-offset: 1px; }
