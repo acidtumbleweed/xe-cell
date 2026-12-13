@@ -36,6 +36,9 @@ must not reach the disk).
 - **Dropdown lists** = `public/js/lists.js` (`Lists` saved with the book and compared in `transact` like rules;
   `choices()` evaluates the source with `book.evaluateText`, which runs a formula that lives in no cell and may
   return a Range). The look layer gives the active list cell `btn: 'list'`; `checkLists` in `commit` enforces strict ones.
+- **Sheet renames** = `tx.renameSheet(id, name)` (app.js): `book.renameSheet` checks the name, returns the formula
+  rewrites (`renameSheetRefs`) for `tx.cells`, recompiles formulas that already named the new name (clears the
+  template cache); `step.sheet` = [id, old, new] is undone before the cells.
 - **Highlight rules** = `public/js/cond.js` (`Rules.lookFor`, stats cached per `version`, bumped on cell changes).
   The grid asks `hooks.look(sheet)` per draw: table look under the cell's own format, rules on top (`bar`, `btn` keys).
 - Number formats: `formats.js` `NUMBER_FORMATS`/`formatValue` (`nf`, `dp`, `sym`); filters match the shown text.

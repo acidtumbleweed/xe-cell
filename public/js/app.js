@@ -98,6 +98,7 @@ function transact(fn) {
   const listsBefore = lists.save();
   const cells = new Map(); // "s,r,c" → [s, r, c, before, after]
   const looks = [];
+  let renamed = null; // [sheet, old name, new name]
   const t0 = performance.now();
   let evaluated = 0;
   const tx = {
@@ -113,6 +114,16 @@ function transact(fn) {
         if (e) e[4] = v; else cells.set(k, [s, r, c, befores[i], v]);
       });
     },
+    /** Renames a sheet: formulas and dropdown sources that name it follow. */
+    renameSheet(id, name) {
+      const old = book.sheets[id].name;
+      let entries;
+      try { entries = book.renameSheet(id, name); } catch (e) { throw new UserError(e.message); }
+      if (book.sheets[id].name === old) return;
+      renamed = renamed ? [id, renamed[1], book.sheets[id].name] : [id, old, book.sheets[id].name];
+      lists.renameSheet(old, book.sheets[id].name);
+      this.cells(entries);
+    },
     looks(sheet, g, change) {
       if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 500000) throw new UserError('That’s too many cells to format at once.');
       looks.push(...formats.apply(sheet, g, change));
@@ -123,6 +134,7 @@ function transact(fn) {
   } catch (e) {
     // Put back whatever this step had already done.
     formats.undo(looks, true);
+    if (renamed) book.renameSheet(renamed[0], renamed[1]);
     const back = [...cells.values()].map(([s, r, c, b]) => [s, r, c, b]);
     if (back.length) { try { book.setMany(back); } catch { /* the old inputs were valid */ } }
     tables.load(tablesBefore);
@@ -139,7 +151,8 @@ function transact(fn) {
   if (tablesAfter !== tablesBefore) step.tables = [tablesBefore, tablesAfter];
   if (rulesAfter !== rulesBefore) step.rules = [rulesBefore, rulesAfter];
   if (listsAfter !== listsBefore) step.lists = [listsBefore, listsAfter];
-  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists) return null;
+  if (renamed) step.sheet = renamed;
+  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists && !step.sheet) return null;
   undo.push(step);
   if (undo.length > 500) undo.shift();
   redo.length = 0;
@@ -154,6 +167,7 @@ function afterChange(step) {
   // Table1[…] references follow the tables: compile them again when a table or a header changed.
   if (step.tables || step.cells.some(([s, r, c]) => tables.list.some((t) => t.sheet === s && r === t.r1 && c >= t.c1 && c <= t.c2))) book.refreshTables();
   if (step.tables) refilter();
+  if (step.sheet) renderTabs();
   grid.draw();
   showActive();
   scheduleSave();
@@ -168,6 +182,7 @@ function stepUndo(redoing) {
   if (step.tables) tables.load(step.tables[side]);
   if (step.rules) rules.load(step.rules[side]);
   if (step.lists) lists.load(step.lists[side]);
+  if (step.sheet) book.renameSheet(step.sheet[0], step.sheet[redoing ? 2 : 1]); // before the cells: their texts name it
   formats.undo(step.looks, !redoing);
   if (step.cells.length) book.setMany(step.cells.map(([s, r, c, b, a]) => [s, r, c, redoing ? a : b]));
   to.push(step);
@@ -195,10 +210,15 @@ function checkLists(entries) {
     const [s, r, c, input] = e;
     const rule = lists.at(s, r, c);
     if (!rule?.strict || input.startsWith('=')) return e;
-    const m = matchChoice(book, rule, r, c, input);
+    const m = matchChoice(book, rule, r, c, input, shownText);
     if (m === null) throw new UserError(`“${input}” isn’t one of the choices for ${a1(r, c)}. Pick one from its list (Alt+↓).`);
     return [s, r, c, m];
   });
+}
+
+/** A value as its cell shows it (number format included): what dropdowns list. */
+function shownText(v, sheet, r, c) {
+  return formatValue(v, formats.get(sheet, r, c));
 }
 
 /** The tables whose header cells these entries write, with each header as it was. */
@@ -583,6 +603,34 @@ function status(text) {
   if (text) statusTimer = setTimeout(() => { $('status').textContent = ''; }, 6000);
 }
 
+/** Turns a tab into a text box; Enter or leaving it renames the sheet (one undo step), Escape cancels. */
+function renameTab(tab, id) {
+  const input = document.createElement('input');
+  input.className = 'tab-name';
+  input.value = book.sheets[id].name;
+  input.spellcheck = false;
+  input.size = Math.max(6, input.value.length + 2);
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const err = save ? transact((tx) => tx.renameSheet(id, input.value)) : null;
+    if (err) status(err);
+    renderTabs();
+    grid.focus();
+  };
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  input.addEventListener('input', () => { input.size = Math.max(6, input.value.length + 2); });
+  input.addEventListener('blur', () => finish(true));
+  tab.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
 function renderTabs() {
   const bar = $('tabs');
   bar.textContent = '';
@@ -591,7 +639,9 @@ function renderTabs() {
     b.type = 'button';
     b.className = 'tab' + (s.id === grid.sheet ? ' active' : '');
     b.textContent = s.name;
-    b.addEventListener('click', () => { grid.showSheet(s.id); renderTabs(); grid.focus(); });
+    b.title = 'Double-click to rename';
+    b.addEventListener('click', () => { if (s.id !== grid.sheet) { grid.showSheet(s.id); renderTabs(); grid.focus(); } });
+    b.addEventListener('dblclick', () => renameTab(b, s.id));
     bar.append(b);
   }
   const add = document.createElement('button');
@@ -666,7 +716,7 @@ function start() {
 
   book.rowHidden = (s, r) => grid.hiddenOn(s, r);
   book.tableLookup = tableLookup;
-  panels = setupPanels({ book, formats, tables, rules, lists, commit, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs });
+  panels = setupPanels({ book, formats, tables, rules, lists, commit, shownText, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs });
   setupFormatBar();
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { saved = null; }

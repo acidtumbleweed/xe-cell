@@ -1,5 +1,5 @@
 // Tables, highlight rules, SUBTOTAL, typed dates and number formats. Run: node tests/tables.test.mjs
-import { Workbook, parseInput, inputKind, renameTableRefs, moveFormula, tableRefText } from '../public/js/engine/index.js';
+import { Workbook, parseInput, inputKind, renameTableRefs, renameSheetRefs, moveFormula, tableRefText } from '../public/js/engine/index.js';
 import { Tables, currentRegion, headerFixes, totalCells, defaultTotals, carryFormulas, hiddenRows, columnValues, sortPlan, dataEnd } from '../public/js/tables.js';
 import { Rules } from '../public/js/cond.js';
 import { Lists, choices, matchChoice } from '../public/js/lists.js';
@@ -124,6 +124,25 @@ eq(rules.list.length, 1, 'clearing a column keeps other rules');
   eq(tableRefText({ table: 'T', area: 'totals', col1: 'A b', col2: null }), 'T[[#Totals],[A b]]', 'canonical text');
 }
 
+// Renaming sheets
+{
+  const b = new Workbook();
+  b.addSheet('Sheet1');
+  b.addSheet('Data');
+  b.setMany([[1, 0, 0, '4'], [0, 0, 0, '=SUM(Data!A1:A3)*2'], [0, 1, 0, "='Q1 Data'!A1"]]);
+  eq(String(b.value(0, 1, 0)), '#REF!', 'unknown sheet');
+  const e = b.renameSheet(1, 'Q1 Data');
+  eq(e, [[0, 0, 0, "=SUM('Q1 Data'!A1:A3)*2"]], 'formulas naming the sheet are rewritten');
+  b.setMany(e);
+  eq([b.value(0, 0, 0), b.value(0, 1, 0)], [8, 4], 'both formulas read the renamed sheet');
+  eq(b.sheetId('q1 data'), 1, 'found by its new name');
+  eq(b.sheetId('Data'), -1, 'old name gone');
+  let msg = '';
+  try { b.renameSheet(1, 'Sheet1'); } catch (x) { msg = x.message; }
+  eq(msg, 'There is already a sheet called Sheet1.', 'names stay unique');
+  eq(renameSheetRefs('=data!B2+Other!A1', 'Data', 'New'), '=New!B2+Other!A1', 'any case, only that sheet');
+}
+
 // Dropdown lists
 {
   const b = new Workbook();
@@ -144,6 +163,17 @@ eq(rules.list.length, 1, 'clearing a column keeps other rules');
   ls.list[0].source = '=Shop[Item]';
   eq(ls.rename((n) => (n.table === 'Shop' ? { table: 'Store' } : null)), true, 'rename reports a change');
   eq(ls.list[0].source, '=Store[Item]', 'sources follow table renames');
+  ls.list[0].source = '=Lists!A1:A10';
+  ls.renameSheet('lists', 'My Lists');
+  eq(ls.list[0].source, "='My Lists'!A1:A10", 'sources follow sheet renames');
+  // Numbers listed as their cells show them, and matched by value.
+  b.setMany([[1, 0, 1, '1.2'], [1, 1, 1, '0.8']]);
+  const money = { sheet: 0, source: "='My Lists'!B1:B2", strict: true };
+  b.renameSheet(1, 'My Lists');
+  const show = (v) => (typeof v === 'number' ? '$' + v.toFixed(2) : String(v));
+  eq(choices(b, money, 0, 0, show), ['$1.20', '$0.80'], 'choices in their number format');
+  eq(matchChoice(b, money, 0, 0, '1.2', show), '$1.20', 'a number matches its formatted choice');
+  eq(matchChoice(b, money, 0, 0, '$0.80', show), '$0.80', 'formatted text matches');
 }
 
 console.log(`${passed} passed, ${failed} failed`);

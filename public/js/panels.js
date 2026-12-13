@@ -330,7 +330,7 @@ export function setupPanels(app) {
   /** The open list under a cell: type to narrow it, arrows + Enter or a click to pick. */
   function pickMenu(rule, r, c, rect) {
     const sheet = grid.sheet;
-    const all = choices(book, rule, r, c);
+    const all = choices(book, rule, r, c, app.shownText);
     const current = toText(book.value(sheet, r, c)).toLowerCase();
     const pick = (v) => { closePopup(); const e = app.commit([[sheet, r, c, v]]); if (e) app.status(e); grid.focus(); };
     let at = Math.max(0, all.findIndex((s) => s.toLowerCase() === current));
@@ -377,7 +377,7 @@ export function setupPanels(app) {
       lists.add({ sheet, ...g, source, strict: !!v[1] });
     });
     if (err) app.status(err);
-    else app.status(`Dropdown added: ${choices(book, lists.at(sheet, g.r1, g.c1), g.r1, g.c1).length} choices.`);
+    else app.status(`Dropdown added: ${choices(book, lists.at(sheet, g.r1, g.c1), g.r1, g.c1, app.shownText).length} choices.`);
   }
 
   /** A first guess for a list's source: the first column of another table, if there is one. */

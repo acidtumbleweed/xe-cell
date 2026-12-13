@@ -90,6 +90,9 @@ An unknown table or column gives `#REF!`.
 with the table), cells on any sheet (`=Lists!A2:A50`), a whole table (its first column) or choices you
 type (`Yes, No, Maybe`). The selected cell shows an arrow; click it or press Alt+↓, type to narrow long
 lists. With "Only allow these choices" anything else typed in is refused, and what's typed takes the
-list's spelling (`plums` → `Plums`). Renaming the table or the column updates the list.
+list's spelling (`plums` → `Plums`). Choices show as their cells do (a currency column lists `$1.20`), and a
+number typed matches by value (`1.2` picks `$1.20`). Renaming the table, the column or the sheet updates the list.
+
+**Sheets**: + adds one; double-click a tab to rename it (formulas and dropdowns that name it follow; undo puts it back).
 
 Run it in a browser: `php -S 127.0.0.1:8200 -t public public/index.php`.

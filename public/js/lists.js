@@ -1,7 +1,7 @@
 // Dropdown lists (data validation): cells that offer a choice from a list. The list comes from
 // a source written like a formula: =Table1[Item], =Lists!A2:A20, =Products (a whole table's first
 // column), or plain choices "Yes, No, Maybe". Strict lists refuse anything else typed in.
-import { Range, isError, toText, renameTableRefs } from './engine/index.js';
+import { Range, isError, toText, parseInput, renameTableRefs, renameSheetRefs } from './engine/index.js';
 
 const MAX_CHOICES = 2000;
 
@@ -41,6 +41,11 @@ export class Lists {
     return null;
   }
 
+  /** Points sources at a renamed sheet. */
+  renameSheet(from, to) {
+    for (const x of this.list) if (x.source.startsWith('=')) x.source = renameSheetRefs(x.source, from, to);
+  }
+
   /** Rewrites table references in sources (a table or a column was renamed); true when any changed. */
   rename(fn) {
     let changed = false;
@@ -54,7 +59,7 @@ export class Lists {
 }
 
 /** The choices a list offers in a cell: the source's shown values, once each, blanks and errors left out. */
-export function choices(book, rule, r, c) {
+export function choices(book, rule, r, c, show = (v) => toText(v)) {
   const src = rule.source.trim();
   if (!src.startsWith('=')) return unique(src.split(',').map((s) => s.trim()));
   let v;
@@ -63,8 +68,8 @@ export function choices(book, rule, r, c) {
   // A whole table (=Products) offers its first column.
   const g = v.cols > 1 && /^=\s*[A-Za-z_][\w.]*\s*$/.test(src) ? new Range(book, v.sheet, v.r1, v.c1, v.r2, v.c1) : v;
   const out = [];
-  g.clamped().each((x) => {
-    if (x !== null && x !== '' && !isError(x)) out.push(toText(x));
+  g.clamped().each((x, i, j) => {
+    if (x !== null && x !== '' && !isError(x)) out.push(show(x, g.sheet, g.r1 + i, g.c1 + j));
     return out.length < MAX_CHOICES * 4;
   });
   return unique(out);
@@ -84,8 +89,14 @@ function unique(items) {
 }
 
 /** For a strict list: the choice the typed text matches (in the list's own spelling), '' for empty, or null. */
-export function matchChoice(book, rule, r, c, input) {
+export function matchChoice(book, rule, r, c, input, show) {
   if (input === '') return '';
   const t = input.trim().toLowerCase();
-  return choices(book, rule, r, c).find((s) => s.toLowerCase() === t) ?? null;
+  const all = choices(book, rule, r, c, show);
+  const hit = all.find((s) => s.toLowerCase() === t);
+  if (hit !== undefined) return hit;
+  // Numbers match by value: 1.2 picks "$1.20", 50% picks "0.5".
+  const n = parseInput(input);
+  if (typeof n !== 'number') return null;
+  return all.find((s) => parseInput(s) === n) ?? null;
 }

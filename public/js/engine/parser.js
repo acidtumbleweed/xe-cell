@@ -251,6 +251,22 @@ export function renameTableRefs(text, fn) {
   return changed ? '=' + unparse(tree) : text;
 }
 
+/** Formula text with references to sheet `from` (any case) pointed at sheet `to` instead. */
+export function renameSheetRefs(text, from, to) {
+  if (typeof text !== 'string' || text[0] !== '=') return text;
+  const key = from.toUpperCase();
+  let changed = false;
+  const walk = (n) => {
+    if ((n.t === 'ref' || n.t === 'range') && n.sheet != null && n.sheet.toUpperCase() === key) { changed = true; return { ...n, sheet: to }; }
+    if (n.a) n = { ...n, a: walk(n.a) };
+    if (n.b) n = { ...n, b: walk(n.b) };
+    if (n.args) n = { ...n, args: n.args.map(walk) };
+    return n;
+  };
+  const tree = walk(parse(text.slice(1)));
+  return changed ? '=' + unparse(tree) : text;
+}
+
 // Binding powers, lowest first. Excel: comparison < & < + - < * / < ^ < unary minus < %.
 const BINARY = { '=': 10, '<>': 10, '<': 10, '>': 10, '<=': 10, '>=': 10, '&': 20, '+': 30, '-': 30, '*': 40, '/': 40, '^': 50 };
 const UNARY = 60;

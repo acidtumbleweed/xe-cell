@@ -2,7 +2,7 @@
 // graph, and recalculation of only what a change reaches (in dependency order, cycles = #CIRC!).
 import { keyOf, sheetOfKey, rowOfKey, colOfKey, MAX_COLS } from './address.js';
 import { ERR, parseInput } from './values.js';
-import { parse, FormulaError } from './parser.js';
+import { parse, FormulaError, renameSheetRefs } from './parser.js';
 import { compile, shapeOf, resolveRefs, resolveRanges } from './compile.js';
 import { FUNCTIONS } from './functions.js';
 
@@ -128,6 +128,46 @@ export class Workbook {
     this.sheets.push(new Sheet(id, name));
     this.byName.set(name.toUpperCase(), id);
     return id;
+  }
+
+  /** Checks a sheet name (throws Error with a message for people); '' when it's fine. */
+  static checkSheetName(name) {
+    if (!name.trim()) throw new Error('A sheet needs a name.');
+    if (name.length > 31) throw new Error('Sheet names are at most 31 characters.');
+    if (/[\\/?*:\[\]]/.test(name)) throw new Error('Sheet names can’t contain \\ / ? * : [ or ].');
+    if (/^'|'$/.test(name)) throw new Error('Sheet names can’t start or end with an apostrophe.');
+  }
+
+  /**
+   * Renames a sheet and returns the formula changes it needs, as [sheet, r, c, newText] entries
+   * (references to the old name, on every sheet). Formulas that already named the new name (they were
+   * #REF!) are compiled again now. The caller writes the entries (app.js: tx.cells, so undo covers them).
+   */
+  renameSheet(id, name) {
+    name = name.trim();
+    const old = this.sheets[id].name;
+    if (name === old) return [];
+    Workbook.checkSheetName(name);
+    const other = this.sheetId(name);
+    if (other >= 0 && other !== id) throw new Error('There is already a sheet called ' + name + '.');
+    const entries = [];
+    const again = [];
+    const oldKey = old.toUpperCase();
+    const newKey = name.toUpperCase();
+    for (const [key, f] of this.formulas) {
+      const up = f.source.toUpperCase();
+      if (up.includes(oldKey)) {
+        const next = renameSheetRefs('=' + f.source, old, name);
+        if (next !== '=' + f.source) { entries.push([sheetOfKey(key), rowOfKey(key), colOfKey(key), next]); continue; }
+      }
+      if (up.includes(newKey)) again.push([sheetOfKey(key), rowOfKey(key), colOfKey(key), '=' + f.source]);
+    }
+    this.byName.delete(oldKey);
+    this.byName.set(newKey, id);
+    this.sheets[id].name = name;
+    this.templates.clear(); // templates compiled while a name was unknown hold #REF! for it
+    if (again.length) this.setMany(again);
+    return entries;
   }
 
   /** A sheet's id by name (any case), or -1. */

@@ -117,3 +117,4 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .pick-list .item.on { background: var(--accent); color: #fff; }
 .menu-note { padding: 4px 10px; color: var(--muted); font-size: 12px; }
 .pick-list:focus { outline: none; }
+.tab-name { height: 24px; margin: 0 2px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 0 0 6px 6px; background: var(--grid-bg); color: var(--text); font: inherit; font-weight: 600; outline: none; }
