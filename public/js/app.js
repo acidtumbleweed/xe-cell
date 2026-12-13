@@ -3,6 +3,7 @@ import { Workbook, FormulaError, a1, parseRange, moveFormula, isError, toText, i
 import { Grid } from './grid.js';
 import { Formats, STYLES, SIZES, DEFAULT_SIZE, NUMBER_FORMATS, withStyle, borderChange, formatValue, decimalsOf } from './formats.js';
 import { Tables, dataEnd, carryFormulas, headerFixes, totalCells, hiddenRows } from './tables.js';
+import { Lists, matchChoice } from './lists.js';
 import { Rules } from './cond.js';
 import { setupPanels } from './panels.js';
 
@@ -13,6 +14,7 @@ const book = new Workbook();
 const formats = new Formats();
 const tables = new Tables();
 const rules = new Rules();
+const lists = new Lists();
 let panels;
 const undo = [];
 const redo = [];
@@ -26,6 +28,7 @@ function snapshot() {
     styles: formats.styles,
     tables: tables.list,
     rules: rules.list,
+    lists: lists.list,
     sheets: book.sheets.map((s) => {
       const cells = [];
       for (let c = 0; c <= s.maxCol; c++) {
@@ -58,6 +61,7 @@ function restore(data) {
   if (data.styles) formats.load(data.styles, data.sheets.map((s, id) => [id, s.formats || []]));
   if (data.tables) tables.load(JSON.stringify(data.tables));
   if (data.rules) rules.load(JSON.stringify(data.rules));
+  if (data.lists) lists.load(JSON.stringify(data.lists));
   book.refreshTables(); // formulas with Table1[…] were read before the tables were there
 }
 
@@ -91,6 +95,7 @@ class UserError extends Error {}
 function transact(fn) {
   const tablesBefore = tables.save();
   const rulesBefore = rules.save();
+  const listsBefore = lists.save();
   const cells = new Map(); // "s,r,c" → [s, r, c, before, after]
   const looks = [];
   const t0 = performance.now();
@@ -122,6 +127,7 @@ function transact(fn) {
     if (back.length) { try { book.setMany(back); } catch { /* the old inputs were valid */ } }
     tables.load(tablesBefore);
     rules.load(rulesBefore);
+    lists.load(listsBefore);
     if (e instanceof FormulaError) return 'That formula has a problem: ' + e.message;
     if (e instanceof UserError) return e.message;
     throw e;
@@ -129,9 +135,11 @@ function transact(fn) {
   const step = { cells: [...cells.values()].filter((e) => e[3] !== e[4]), looks };
   const tablesAfter = tables.save();
   const rulesAfter = rules.save();
+  const listsAfter = lists.save();
   if (tablesAfter !== tablesBefore) step.tables = [tablesBefore, tablesAfter];
   if (rulesAfter !== rulesBefore) step.rules = [rulesBefore, rulesAfter];
-  if (!step.cells.length && !looks.length && !step.tables && !step.rules) return null;
+  if (listsAfter !== listsBefore) step.lists = [listsBefore, listsAfter];
+  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists) return null;
   undo.push(step);
   if (undo.length > 500) undo.shift();
   redo.length = 0;
@@ -159,6 +167,7 @@ function stepUndo(redoing) {
   const side = redoing ? 1 : 0;
   if (step.tables) tables.load(step.tables[side]);
   if (step.rules) rules.load(step.rules[side]);
+  if (step.lists) lists.load(step.lists[side]);
   formats.undo(step.looks, !redoing);
   if (step.cells.length) book.setMany(step.cells.map(([s, r, c, b, a]) => [s, r, c, redoing ? a : b]));
   to.push(step);
@@ -169,10 +178,26 @@ function stepUndo(redoing) {
 function commit(entries) {
   return transact((tx) => {
     const headers = headersTouched(entries);
-    tx.cells(entries);
+    tx.cells(checkLists(entries));
     autoFormat(tx, entries);
     growTables(tx, entries);
     renamedHeaders(tx, headers);
+  });
+}
+
+/**
+ * Typed text in cells with a strict dropdown must be one of its choices (written in the list's own
+ * spelling); anything else is refused, all or nothing.
+ */
+function checkLists(entries) {
+  if (!lists.list.length) return entries;
+  return entries.map((e) => {
+    const [s, r, c, input] = e;
+    const rule = lists.at(s, r, c);
+    if (!rule?.strict || input.startsWith('=')) return e;
+    const m = matchChoice(book, rule, r, c, input);
+    if (m === null) throw new UserError(`“${input}” isn’t one of the choices for ${a1(r, c)}. Pick one from its list (Alt+↓).`);
+    return [s, r, c, m];
   });
 }
 
@@ -196,16 +221,21 @@ function renamedHeaders(tx, touched) {
   for (const { t, c, before } of touched) {
     const after = toText(book.value(t.sheet, t.r1, c));
     if (!before || before.toLowerCase() === after.toLowerCase()) continue;
-    const same = (a) => a !== null && a.toLowerCase() === before.toLowerCase();
+    lists.rename((n) => (n.table && tables.byName(n.table) === t && !n.bare ? renameCols(n, before, after) : null));
     tx.cells(rewriteTableRefs((n, s, r, cc) => {
       const owner = n.table ? tables.byName(n.table) : tables.at(s, r, cc);
-      if (owner !== t || n.bare) return null;
-      const to = {};
-      if (same(n.col1)) to.col1 = after;
-      if (same(n.col2)) to.col2 = after;
-      return Object.keys(to).length ? to : null;
+      return owner === t && !n.bare ? renameCols(n, before, after) : null;
     }));
   }
+}
+
+/** The changed column names of a reference when a header went from before to after, or null. */
+function renameCols(n, before, after) {
+  const same = (a) => a !== null && a.toLowerCase() === before.toLowerCase();
+  const to = {};
+  if (same(n.col1)) to.col1 = after;
+  if (same(n.col2)) to.col2 = after;
+  return Object.keys(to).length ? to : null;
 }
 
 /** Formulas with table references rewritten by match(ref, sheet, r, c) → changed fields or null. */
@@ -499,6 +529,7 @@ function setupFormatBar() {
   $('dp-less').addEventListener('click', () => { decimals(-1); grid.focus(); });
   $('table-btn').addEventListener('click', (e) => panels.tableMenu(e.currentTarget));
   $('highlight-btn').addEventListener('click', (e) => panels.highlightMenu(e.currentTarget));
+  $('list-btn').addEventListener('click', (e) => panels.listMenu(e.currentTarget));
   const size = $('fmt-size');
   for (const n of SIZES) size.add(new Option(String(n), String(n)));
   size.addEventListener('change', () => { formatCells((f) => ({ ...f, size: Number(size.value) })); grid.focus(); });
@@ -587,7 +618,8 @@ function renderTabs() {
 function lookLayer(sheet) {
   const ts = tables.list.filter((t) => t.sheet === sheet);
   const cf = rules.on(sheet);
-  if (!ts.length && !cf) return null;
+  const ls = lists.on(sheet);
+  if (!ts.length && !cf && !ls) return null;
   return (r, c, f) => {
     let out = f;
     if (ts.length) {
@@ -597,6 +629,7 @@ function lookLayer(sheet) {
         if (tl) out = { ...tl, ...f };
       }
     }
+    if (ls && r === grid.sel.r && c === grid.sel.c && lists.at(sheet, r, c)) out = { ...out, btn: 'list' };
     if (cf) {
       const add = rules.lookFor(sheet, r, c, book.value(sheet, r, c), book);
       if (add) out = { ...out, ...add };
@@ -633,7 +666,7 @@ function start() {
 
   book.rowHidden = (s, r) => grid.hiddenOn(s, r);
   book.tableLookup = tableLookup;
-  panels = setupPanels({ book, formats, tables, rules, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs });
+  panels = setupPanels({ book, formats, tables, rules, lists, commit, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs });
   setupFormatBar();
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { saved = null; }
@@ -682,7 +715,7 @@ function start() {
   $('undo').addEventListener('click', () => { stepUndo(false); grid.focus(); });
   $('redo').addEventListener('click', () => { stepUndo(true); grid.focus(); });
   grid.focus();
-  window.xeCell = { book, grid, formats, tables, rules }; // handy from the developer console
+  window.xeCell = { book, grid, formats, tables, rules, lists }; // handy from the developer console
 }
 
 start();

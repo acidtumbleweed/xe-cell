@@ -321,6 +321,17 @@ export class Grid {
   }
 
   /** The little button at the right of a cell: ▾ (menu), a funnel when filtered, ↑/↓ when sorted. */
+  /** Opens the active cell's button (dropdown list, filter menu) as if it were clicked. */
+  openCellButton() {
+    const { r, c } = this.sel;
+    if (!this.lookAt?.(r, c)?.btn) return;
+    this.scrollTo(r, c);
+    const rect = this.wrap.getBoundingClientRect();
+    const right = rect.left + HEAD_W + this.colX(c + 1) - this.wrap.scrollLeft;
+    const top = rect.top + HEAD_H + this.rowY(r) - this.wrap.scrollTop;
+    this.hooks.onCellButton?.(r, c, { left: right - BTN_W - 3, top, bottom: top + ROW_H, right });
+  }
+
   drawButton(kind, x, y, cw) {
     const { ctx, colors } = this;
     const bx = x + cw - BTN_W - 2;
@@ -585,6 +596,7 @@ export class Grid {
     const page = Math.max(1, Math.floor((this.view.h - HEAD_H) / ROW_H) - 1);
     const jump = (dr, dc) => (mod ? this.edge(at.r, at.c, dr, dc) : { r: dr ? this.stepRow(at.r, dr) : at.r, c: at.c + dc });
     let to = null;
+    if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); this.openCellButton(); return; }
     switch (e.key) {
       case 'ArrowUp': to = jump(-1, 0); break;
       case 'ArrowDown': to = jump(1, 0); break;

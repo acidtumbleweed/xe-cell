@@ -289,6 +289,20 @@ export class Workbook {
     return walk(tree);
   }
 
+  /**
+   * Works out a formula that lives in no cell (a dropdown's source, a rule's condition) as if it were
+   * at sheet/r/c: a value, or a Range for a reference. A bad formula throws FormulaError.
+   */
+  evaluateText(sheet, r, c, text) {
+    let tree = parse(text.replace(/^=/, ''));
+    if (hasTableRefs(tree)) tree = this.resolveTables(tree, sheet, r, c);
+    const t = compile(tree, this, sheet, this.functions, r, c);
+    const [R, C] = [this.curR, this.curC];
+    this.curR = r;
+    this.curC = c;
+    try { return t.raw(this); } catch { return ERR.VALUE; } finally { this.curR = R; this.curC = C; }
+  }
+
   /** Compiles formulas with table references again (after a table moved, grew or was renamed). */
   refreshTables() {
     if (!this.tableFormulas.size) return [];

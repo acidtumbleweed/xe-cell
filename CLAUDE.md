@@ -33,6 +33,9 @@ must not reach the disk).
   them into ranges just before compiling (`[@Col]` = relative row, so a calculated column shares one template),
   from `book.tableLookup` (app.js). Formulas using them are in `book.tableFormulas`; `book.refreshTables()`
   recompiles them when tables or headers change. Renames go through `renameTableRefs` (app.js `rewriteTableRefs`).
+- **Dropdown lists** = `public/js/lists.js` (`Lists` saved with the book and compared in `transact` like rules;
+  `choices()` evaluates the source with `book.evaluateText`, which runs a formula that lives in no cell and may
+  return a Range). The look layer gives the active list cell `btn: 'list'`; `checkLists` in `commit` enforces strict ones.
 - **Highlight rules** = `public/js/cond.js` (`Rules.lookFor`, stats cached per `version`, bumped on cell changes).
   The grid asks `hooks.look(sheet)` per draw: table look under the cell's own format, rules on top (`bar`, `btn` keys).
 - Number formats: `formats.js` `NUMBER_FORMATS`/`formatValue` (`nf`, `dp`, `sym`); filters match the shown text.

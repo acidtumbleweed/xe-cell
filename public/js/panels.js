@@ -3,7 +3,8 @@
 // app.transact, so undo covers it.
 import { TABLE_STYLES, TOTALS, dataEnd, columnValues, sortPlan, defaultTotals, currentRegion, headerFixes } from './tables.js';
 import { KINDS, LOOKS, BAR_COLORS, SCALES } from './cond.js';
-import { MAX_ROWS, MAX_COLS, toText } from './engine/index.js';
+import { MAX_ROWS, MAX_COLS, toText, tableRefText } from './engine/index.js';
+import { choices } from './lists.js';
 
 /** A small element builder: el('button', { class: 'item', onclick }, 'text', child…). */
 export function el(tag, props = {}, ...kids) {
@@ -53,11 +54,12 @@ export function dialog(title, fields, ok = 'OK') {
   return new Promise((resolve) => {
     const inputs = fields.map((f) => (f.options
       ? el('select', {}, Object.entries(f.options).map(([k, v]) => el('option', { value: k, selected: k === f.value }, v)))
-      : el('input', { type: f.type || 'text', value: f.value ?? '', spellcheck: false })));
+      : f.type === 'checkbox' ? el('input', { type: 'checkbox', checked: !!f.value })
+      : el('input', { type: f.type || 'text', value: f.value ?? '', spellcheck: false, placeholder: f.placeholder || '' })));
     const done = (v) => { back.remove(); resolve(v); };
-    const form = el('form', { class: 'dialog', onsubmit: (e) => { e.preventDefault(); done(inputs.map((i) => i.value)); } },
+    const form = el('form', { class: 'dialog', onsubmit: (e) => { e.preventDefault(); done(inputs.map((i) => (i.type === 'checkbox' ? i.checked : i.value))); } },
       el('h2', {}, title),
-      fields.map((f, i) => el('label', {}, el('span', {}, f.label), inputs[i])),
+      fields.map((f, i) => el('label', { class: f.type === 'checkbox' ? 'check' : '' }, el('span', {}, f.label), inputs[i], f.help ? el('small', {}, f.help) : null)),
       el('div', { class: 'dialog-buttons' },
         el('button', { type: 'button', onclick: () => done(null) }, 'Cancel'),
         el('button', { type: 'submit', class: 'primary' }, ok)));
@@ -71,7 +73,7 @@ export function dialog(title, fields, ok = 'OK') {
 const item = (label, run, extra = {}) => el('button', { type: 'button', class: 'item', onclick: () => { closePopup(); run(); }, ...extra }, label);
 
 export function setupPanels(app) {
-  const { book, formats, tables, rules, grid } = app;
+  const { book, formats, tables, rules, lists, grid } = app;
 
   // ---- Making a table ----
 
@@ -116,6 +118,7 @@ export function setupPanels(app) {
         const old = t.name;
         change((tx) => {
           t.name = v;
+          lists.rename((n) => (n.table && n.table.toLowerCase() === old.toLowerCase() ? { table: v } : null));
           tx.cells(app.rewriteTableRefs((n) => (n.table && n.table.toLowerCase() === old.toLowerCase() ? { table: v } : null)));
         });
       },
@@ -263,7 +266,11 @@ export function setupPanels(app) {
 
   function onCellButton(r, c, rect) {
     const t = tables.at(grid.sheet, r, c);
-    if (!t) return;
+    if (!t || (r !== t.r1 && !(t.totals && r === t.r2))) {
+      const rule = lists.at(grid.sheet, r, c);
+      if (rule) pickMenu(rule, r, c, rect);
+      return;
+    }
     if (r === t.r1) filterMenu(t, c - t.c1, rect);
     else if (t.totals && r === t.r2) totalMenu(t, c - t.c1, rect);
   }
@@ -318,5 +325,77 @@ export function setupPanels(app) {
     ], 'highlight-menu');
   }
 
-  return { makeTable, tableMenu, onCellButton, highlightMenu };
+  // ---- Dropdown lists ----
+
+  /** The open list under a cell: type to narrow it, arrows + Enter or a click to pick. */
+  function pickMenu(rule, r, c, rect) {
+    const sheet = grid.sheet;
+    const all = choices(book, rule, r, c);
+    const current = toText(book.value(sheet, r, c)).toLowerCase();
+    const pick = (v) => { closePopup(); const e = app.commit([[sheet, r, c, v]]); if (e) app.status(e); grid.focus(); };
+    let at = Math.max(0, all.findIndex((s) => s.toLowerCase() === current));
+    let shown = all;
+    const box = el('div', { class: 'pick-list' });
+    const draw = () => {
+      box.replaceChildren(...(shown.length ? shown.map((s, i) => el('button', { type: 'button', class: 'item' + (i === at ? ' on' : ''), onmousedown: (e) => { e.preventDefault(); pick(s); } }, s)) : [el('div', { class: 'menu-note' }, all.length ? 'Nothing matches.' : 'The list is empty: check its source.')]));
+      box.children[at]?.scrollIntoView?.({ block: 'nearest' });
+    };
+    const keys = (e) => {
+      if (e.key === 'ArrowDown') { at = Math.min(shown.length - 1, at + 1); draw(); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { at = Math.max(0, at - 1); draw(); e.preventDefault(); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (shown[at] !== undefined) pick(shown[at]); }
+      else if (e.key === 'Escape') { closePopup(); grid.focus(); }
+    };
+    const find = el('input', {
+      class: 'menu-input', placeholder: 'Type to find…', spellcheck: false, onkeydown: keys,
+      oninput: () => { const q = find.value.trim().toLowerCase(); shown = all.filter((s) => s.toLowerCase().includes(q)); at = 0; draw(); },
+    });
+    draw();
+    popup(rect, [all.length > 8 ? find : null, box, rule.strict ? null : el('div', { class: 'menu-note' }, 'You can also type something else.')], 'pick-menu');
+    if (all.length > 8) find.focus();
+    else { box.tabIndex = -1; box.addEventListener('keydown', keys); box.focus(); }
+  }
+
+  /** Puts a dropdown list on the selection (or changes the one there). */
+  async function addList() {
+    const sheet = grid.sheet;
+    const g = ruleRange();
+    const was = lists.at(sheet, grid.sel.r, grid.sel.c);
+    const guess = was?.source || suggestSource(sheet);
+    const v = await dialog(was ? 'Change the dropdown list' : 'Dropdown list', [
+      { label: 'Choices from', value: guess, placeholder: '=Table1[Item]   or   =Sheet2!A2:A20   or   Yes, No, Maybe', help: 'A table column (=Products[Name]), cells on any sheet (=Lists!A2:A50), or choices separated by commas. A table column grows with the table.' },
+      { label: 'Only allow these choices', type: 'checkbox', value: was ? was.strict : true },
+    ], was ? 'Change' : 'Add');
+    grid.focus();
+    if (!v) return;
+    const source = v[0].trim();
+    if (!source) { app.status('Say where the choices come from.'); return; }
+    const err = app.transact(() => {
+      if (source.startsWith('=')) {
+        try { book.evaluateText(sheet, g.r1, g.c1, source); } catch (e) { throw new app.UserError('That source has a problem: ' + e.message); }
+      }
+      lists.add({ sheet, ...g, source, strict: !!v[1] });
+    });
+    if (err) app.status(err);
+    else app.status(`Dropdown added: ${choices(book, lists.at(sheet, g.r1, g.c1), g.r1, g.c1).length} choices.`);
+  }
+
+  /** A first guess for a list's source: the first column of another table, if there is one. */
+  function suggestSource(sheet) {
+    const here = tables.at(sheet, grid.sel.r, grid.sel.c);
+    const other = tables.list.find((t) => t !== here);
+    if (!other) return '';
+    return '=' + tableRefText({ table: other.name, area: 'data', col1: toText(book.value(other.sheet, other.r1, other.c1)), col2: null });
+  }
+
+  function listMenu(anchor) {
+    const rule = lists.at(grid.sheet, grid.sel.r, grid.sel.c);
+    popup(anchor, [
+      item(rule ? 'Change the dropdown list…' : 'Add a dropdown list…', addList),
+      rule ? item('Open the list (Alt+↓)', () => grid.openCellButton()) : null,
+      item('Remove dropdowns from the selection', () => { const g = grid.range(); const e = app.transact(() => lists.clear(grid.sheet, g)); if (e) app.status(e); }),
+    ], 'list-menu');
+  }
+
+  return { makeTable, tableMenu, onCellButton, highlightMenu, listMenu };
 }

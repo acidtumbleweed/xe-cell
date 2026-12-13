@@ -2,6 +2,7 @@
 import { Workbook, parseInput, inputKind, renameTableRefs, moveFormula, tableRefText } from '../public/js/engine/index.js';
 import { Tables, currentRegion, headerFixes, totalCells, defaultTotals, carryFormulas, hiddenRows, columnValues, sortPlan, dataEnd } from '../public/js/tables.js';
 import { Rules } from '../public/js/cond.js';
+import { Lists, choices, matchChoice } from '../public/js/lists.js';
 import { formatValue } from '../public/js/formats.js';
 
 let passed = 0, failed = 0;
@@ -121,6 +122,28 @@ eq(rules.list.length, 1, 'clearing a column keeps other rules');
   eq(renameTableRefs('=SUM(Sales[Price])+Sales[@Qty]', (n) => (n.table === 'Sales' ? { table: 'Shop' } : null)), '=SUM(Shop[Price])+Shop[@Qty]', 'rename a table in formulas');
   eq(moveFormula('=[@Price]*2', 3, 0), '=[@Price]*2', 'table references do not move when copied');
   eq(tableRefText({ table: 'T', area: 'totals', col1: 'A b', col2: null }), 'T[[#Totals],[A b]]', 'canonical text');
+}
+
+// Dropdown lists
+{
+  const b = new Workbook();
+  b.addSheet('Orders');
+  b.addSheet('Lists');
+  b.setMany([[1, 0, 0, 'Red'], [1, 1, 0, 'Green'], [1, 2, 0, 'red'], [1, 3, 0, ''], [1, 4, 0, 'Blue']]);
+  const ls = new Lists();
+  ls.add({ sheet: 0, r1: 1, c1: 1, r2: 20, c2: 1, source: '=Lists!A1:A10', strict: true });
+  const rule = ls.at(0, 5, 1);
+  eq(choices(b, rule, 5, 1), ['Red', 'Green', 'Blue'], 'choices from another sheet, once each, no blanks');
+  eq(matchChoice(b, rule, 5, 1, 'green'), 'Green', 'typed text takes the list’s spelling');
+  eq(matchChoice(b, rule, 5, 1, 'Pink'), null, 'not a choice');
+  eq(matchChoice(b, rule, 5, 1, ''), '', 'empty is allowed');
+  eq(choices(b, { sheet: 0, source: 'Yes, No, , yes' }, 0, 0), ['Yes', 'No'], 'typed choices');
+  ls.clear(0, { r1: 5, c1: 1, r2: 6, c2: 1 });
+  eq(ls.list.map((x) => [x.r1, x.r2]), [[1, 4], [7, 20]], 'clearing the middle of a column splits it');
+  eq(ls.at(0, 5, 1), null, 'cleared cell');
+  ls.list[0].source = '=Shop[Item]';
+  eq(ls.rename((n) => (n.table === 'Shop' ? { table: 'Store' } : null)), true, 'rename reports a change');
+  eq(ls.list[0].source, '=Store[Item]', 'sources follow table renames');
 }
 
 console.log(`${passed} passed, ${failed} failed`);

@@ -86,4 +86,10 @@ later, and rules over a table's data follow it as it grows.
 (`=SUBTOTAL(109,Table1[Total])`), and renaming a table or a header rewrites the formulas that use it.
 An unknown table or column gives `#REF!`.
 
+**Dropdown lists** (List ▾): cells that offer choices from a table column (`=Products[Name]`, which grows
+with the table), cells on any sheet (`=Lists!A2:A50`), a whole table (its first column) or choices you
+type (`Yes, No, Maybe`). The selected cell shows an arrow; click it or press Alt+↓, type to narrow long
+lists. With "Only allow these choices" anything else typed in is refused, and what's typed takes the
+list's spelling (`plums` → `Plums`). Renaming the table or the column updates the list.
+
 Run it in a browser: `php -S 127.0.0.1:8200 -t public public/index.php`.

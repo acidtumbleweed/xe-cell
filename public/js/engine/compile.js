@@ -168,7 +168,7 @@ export function compile(tree, book, sheet, functions, r0 = 0, c0 = 0) {
     // An empty cell read by a formula shows 0, as in other spreadsheets.
     return out === undefined || out === null ? 0 : out;
   };
-  return { fn: run, refs, ranges, volatile };
+  return { fn: run, raw: fn, refs, ranges, volatile };
 }
 
 const MATH = {
