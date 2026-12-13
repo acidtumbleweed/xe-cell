@@ -1,0 +1,35 @@
+<layout title="xe-cell">
+    <header class="top">
+        <h1>xe-cell</h1>
+        <p class="muted">A phpxe app in its own window. PHP {php} · <if cond="{desktop}">running on the desktop<else />running in a browser</if></p>
+    </header>
+
+    <section class="card">
+        <h2>Notes</h2>
+        <p class="muted">Saved in <code>{notesFile}</code>.</p>
+        <form method="post" action="/save">
+            <textarea name="notes" rows="10" placeholder="Write something…">{notes}</textarea>
+            <div class="buttons">
+                <button type="submit" class="primary">Save</button>
+                <if cond="{desktop}">
+                    <button type="submit" formaction="/import">Open a text file…</button>
+                    <button type="submit" formaction="/export">Save as…</button>
+                </if>
+            </div>
+        </form>
+        <if cond="{message}"><p class="message">{message}</p></if>
+    </section>
+
+    <if cond="{desktop}">
+        <section class="card">
+            <h2>The desktop, from JavaScript</h2>
+            <div class="buttons">
+                <button type="button" data-do="notify">Show a notification</button>
+                <button type="button" data-do="window">Open another window</button>
+                <button type="button" data-do="copy">Copy the notes</button>
+                <button type="button" data-do="pick">Pick files…</button>
+            </div>
+            <pre class="out" id="out"></pre>
+        </section>
+    </if>
+</layout>

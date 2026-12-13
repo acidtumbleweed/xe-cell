@@ -1,0 +1,33 @@
+{
+    "id": "com.acidtumbleweed.xecell",
+    "name": "xe-cell",
+    "version": "0.1.0",
+    "description": "A desktop app built with phpxe.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "php": {
+        "version": ">=8.2",
+        "extensions": ["json"]
+    },
+    "window": {
+        "width": 960,
+        "height": 680,
+        "minWidth": 520,
+        "minHeight": 400,
+        "icon": "icon.png",
+        "background": "#f6f4ef"
+    },
+    "build": {
+        "mode": "bundled",
+        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
+        "exclude": ["*.md", "tests/", "pages/", "composer.lock"]
+    },
+    "dev": {
+        "watch": ["pages", "components", "src", "public"],
+        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+    },
+    "install": {
+        "prompt": false,
+        "categories": ["Utility"]
+    }
+}
