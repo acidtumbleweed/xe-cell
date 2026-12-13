@@ -1,13 +1,19 @@
 // The spreadsheet window: a workbook, the grid, the formula bar, sheet tabs, undo and autosave.
-import { Workbook, FormulaError, a1, parseRange, moveFormula, isError, toText } from './engine/index.js';
+import { Workbook, FormulaError, a1, parseRange, moveFormula, isError, toText, inputKind } from './engine/index.js';
 import { Grid } from './grid.js';
-import { Formats, STYLES, SIZES, DEFAULT_SIZE, withStyle, borderChange } from './formats.js';
+import { Formats, STYLES, SIZES, DEFAULT_SIZE, NUMBER_FORMATS, withStyle, borderChange, formatValue, decimalsOf } from './formats.js';
+import { Tables, dataEnd, carryFormulas, headerFixes, totalCells, hiddenRows } from './tables.js';
+import { Rules } from './cond.js';
+import { setupPanels } from './panels.js';
 
 const STORE = 'xe-cell-book'; // autosave until files arrive (per viewer, this window only)
 const $ = (id) => document.getElementById(id);
 
 const book = new Workbook();
 const formats = new Formats();
+const tables = new Tables();
+const rules = new Rules();
+let panels;
 const undo = [];
 const redo = [];
 let grid;
@@ -16,8 +22,10 @@ let grid;
 
 function snapshot() {
   return {
-    version: 2,
+    version: 3,
     styles: formats.styles,
+    tables: tables.list,
+    rules: rules.list,
     sheets: book.sheets.map((s) => {
       const cells = [];
       for (let c = 0; c <= s.maxCol; c++) {
@@ -48,6 +56,8 @@ function restore(data) {
     for (const e of entries) { try { book.setMany([e]); } catch { /* skipped */ } }
   }
   if (data.styles) formats.load(data.styles, data.sheets.map((s, id) => [id, s.formats || []]));
+  if (data.tables) tables.load(JSON.stringify(data.tables));
+  if (data.rules) rules.load(JSON.stringify(data.rules));
 }
 
 let saveTimer = 0;
@@ -67,48 +77,199 @@ function scheduleSave() {
 window.addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 
-// ---- Changing cells (every change goes through here, so undo sees it) ----
+// ---- Changing things (every change goes through transact, so one undo step puts it all back) ----
 
-/** Writes [sheet, r, c, input] entries; returns an error message or null. */
-function commit(entries, { record = true } = {}) {
-  const before = entries.map(([s, r, c]) => [s, r, c, book.input(s, r, c)]);
-  const changes = entries.filter((e, i) => e[3] !== before[i][3]);
-  if (!changes.length) return null;
+/** A refusal shown to the person as is (anything else thrown is a bug). */
+class UserError extends Error {}
+
+/**
+ * Runs fn(tx) as one undo step. tx.cells(entries) writes [sheet, r, c, input]; tx.looks(sheet, g, change)
+ * changes formats; tables and highlight rules may be changed directly (they're compared before/after).
+ * Returns an error message (and changes nothing) or null.
+ */
+function transact(fn) {
+  const tablesBefore = tables.save();
+  const rulesBefore = rules.save();
+  const cells = new Map(); // "s,r,c" → [s, r, c, before, after]
+  const looks = [];
+  const t0 = performance.now();
+  let evaluated = 0;
+  const tx = {
+    cells(entries) {
+      const changes = entries.filter(([s, r, c, v]) => book.input(s, r, c) !== v);
+      if (!changes.length) return;
+      const befores = changes.map(([s, r, c]) => book.input(s, r, c));
+      book.setMany(changes); // a bad formula throws before anything changes
+      evaluated += book.stats.evaluated;
+      changes.forEach(([s, r, c, v], i) => {
+        const k = s + ',' + r + ',' + c;
+        const e = cells.get(k);
+        if (e) e[4] = v; else cells.set(k, [s, r, c, befores[i], v]);
+      });
+    },
+    looks(sheet, g, change) {
+      if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 500000) throw new UserError('That’s too many cells to format at once.');
+      looks.push(...formats.apply(sheet, g, change));
+    },
+  };
   try {
-    const t = performance.now();
-    book.setMany(changes);
-    const ms = performance.now() - t;
-    if (record) {
-      undo.push({ before: before.filter((e, i) => entries[i][3] !== e[3]), after: changes });
-      if (undo.length > 500) undo.shift();
-      redo.length = 0;
-    }
-    status(book.stats.evaluated ? `Recalculated ${book.stats.evaluated.toLocaleString()} formula${book.stats.evaluated === 1 ? '' : 's'} in ${ms < 1 ? '<1' : Math.round(ms)} ms` : '');
+    fn(tx);
   } catch (e) {
+    // Put back whatever this step had already done.
+    formats.undo(looks, true);
+    const back = [...cells.values()].map(([s, r, c, b]) => [s, r, c, b]);
+    if (back.length) { try { book.setMany(back); } catch { /* the old inputs were valid */ } }
+    tables.load(tablesBefore);
+    rules.load(rulesBefore);
     if (e instanceof FormulaError) return 'That formula has a problem: ' + e.message;
+    if (e instanceof UserError) return e.message;
     throw e;
   }
-  grid.draw();
-  showActive();
-  scheduleSave();
+  const step = { cells: [...cells.values()].filter((e) => e[3] !== e[4]), looks };
+  const tablesAfter = tables.save();
+  const rulesAfter = rules.save();
+  if (tablesAfter !== tablesBefore) step.tables = [tablesBefore, tablesAfter];
+  if (rulesAfter !== rulesBefore) step.rules = [rulesBefore, rulesAfter];
+  if (!step.cells.length && !looks.length && !step.tables && !step.rules) return null;
+  undo.push(step);
+  if (undo.length > 500) undo.shift();
+  redo.length = 0;
+  afterChange(step);
+  const ms = performance.now() - t0;
+  if (evaluated) status(`Recalculated ${evaluated.toLocaleString()} formula${evaluated === 1 ? '' : 's'} in ${ms < 1 ? '<1' : Math.round(ms)} ms`);
   return null;
 }
 
-function stepUndo(back) {
-  const from = back ? redo : undo;
-  const to = back ? undo : redo;
+function afterChange(step) {
+  if (step.cells.length) rules.changed();
+  if (step.tables) refilter();
+  grid.draw();
+  showActive();
+  scheduleSave();
+}
+
+function stepUndo(redoing) {
+  const from = redoing ? redo : undo;
+  const to = redoing ? undo : redo;
   const step = from.pop();
   if (!step) return;
-  if (step.looks) {
-    formats.undo(step.looks, !back);
-    to.push(step);
-    grid.draw();
-    showFormat();
-    scheduleSave();
-    return;
-  }
-  commit(back ? step.after : step.before, { record: false });
+  const side = redoing ? 1 : 0;
+  if (step.tables) tables.load(step.tables[side]);
+  if (step.rules) rules.load(step.rules[side]);
+  formats.undo(step.looks, !redoing);
+  if (step.cells.length) book.setMany(step.cells.map(([s, r, c, b, a]) => [s, r, c, redoing ? a : b]));
   to.push(step);
+  afterChange(step);
+}
+
+/** Writes what was typed, pasted or filled, with what follows from it (formats, growing tables). */
+function commit(entries) {
+  return transact((tx) => {
+    tx.cells(entries);
+    autoFormat(tx, entries);
+    growTables(tx, entries);
+  });
+}
+
+/** "$12.50", "15%", "3/14/2025": the cell takes that number format if it has none yet. */
+function autoFormat(tx, entries) {
+  if (entries.length > 5000) return;
+  for (const [s, r, c, input] of entries) {
+    const kind = inputKind(input);
+    if (!kind || formats.get(s, r, c).nf) continue;
+    tx.looks(s, { r1: r, c1: c, r2: r, c2: c }, (f) => ({ ...f, ...kind }));
+  }
+}
+
+/**
+ * Typing just under a table adds a row (its calculated columns carry their formulas down), typing just
+ * right of it adds a column, and a formula typed into an empty table column fills the whole column.
+ */
+function growTables(tx, entries) {
+  const typed = entries.filter((e) => e[3] !== '');
+  if (!typed.length) return;
+  const at = new Set(typed.map(([s, r, c]) => s + ',' + r + ',' + c));
+  const has = (s, r, c) => at.has(s + ',' + r + ',' + c);
+  for (const t of tables.list) {
+    const extra = [];
+    const oldEnd = dataEnd(t);
+    const oldC2 = t.c2;
+    // Down: rows typed right under the data (not under a total row).
+    if (!t.totals) {
+      while (true) {
+        const r = t.r2 + 1;
+        let hit = false;
+        const cols = new Set();
+        for (let c = t.c1; c <= t.c2; c++) if (has(t.sheet, r, c)) { hit = true; cols.add(c); }
+        if (!hit) break;
+        t.r2 = r;
+        extra.push(...carryFormulas(book, t, r, cols));
+      }
+    }
+    // Right: a column typed right beside the table.
+    while (true) {
+      const c = t.c2 + 1;
+      let hit = false;
+      for (let r = t.r1; r <= t.r2; r++) if (has(t.sheet, r, c)) hit = true;
+      if (!hit) break;
+      t.c2 = c;
+      extra.push(...headerFixes(book, t));
+    }
+    // Highlight rules that covered the whole data area follow it down.
+    if (dataEnd(t) !== oldEnd) {
+      for (const rule of rules.list) {
+        if (rule.sheet === t.sheet && rule.r1 === t.r1 + 1 && rule.r2 === oldEnd && rule.c1 >= t.c1 && rule.c2 <= t.c2) rule.r2 = dataEnd(t);
+      }
+      rules.stats.clear();
+    }
+    // Calculated columns: a formula typed into an otherwise empty column fills it.
+    for (const [s, r, c, input] of typed) {
+      if (s !== t.sheet || r <= t.r1 || r > dataEnd(t) || c < t.c1 || c > t.c2 || !String(input).startsWith('=')) continue;
+      let others = 0;
+      book.eachFilled(s, t.r1 + 1, c, dataEnd(t), c, (v, i) => { if (t.r1 + 1 + i !== r) others++; });
+      if (others) continue;
+      for (let rr = t.r1 + 1; rr <= dataEnd(t); rr++) {
+        if (rr === r) continue;
+        try { extra.push([s, rr, c, moveFormula(input, rr - r, 0)]); } catch { /* left empty */ }
+      }
+    }
+    if (extra.length) tx.cells(extra);
+    if (t.totals && t.c2 !== oldC2) writeTotals(tx, t);
+  }
+}
+
+/** Writes a table's total row; each total takes its column's number format (a sum of prices shows as money). */
+function writeTotals(tx, t) {
+  tx.cells(totalCells(t));
+  for (let c = t.c1; c <= t.c2; c++) {
+    const col = formats.get(t.sheet, t.r1 + 1, c);
+    const own = formats.get(t.sheet, t.r2, c);
+    if (own.nf || !col.nf) continue;
+    tx.looks(t.sheet, { r1: t.r2, c1: c, r2: t.r2, c2: c }, (f) => ({ ...f, nf: col.nf, dp: col.dp, sym: col.sym }));
+  }
+}
+
+/** Works out the rows every table's filters hide and hands them to the grid (and SUBTOTAL). */
+function refilter() {
+  const bySheet = new Map();
+  for (const t of tables.list) {
+    const rows = hiddenRows(t, (r, c) => display(t.sheet, r, c));
+    if (!rows.length) continue;
+    if (!bySheet.has(t.sheet)) bySheet.set(t.sheet, new Set());
+    for (const r of rows) bySheet.get(t.sheet).add(r);
+  }
+  for (const s of book.sheets) {
+    const set = bySheet.get(s.id);
+    grid.setHidden(s.id, set ? [...set].sort((a, b) => a - b) : []);
+  }
+  book.recalc([]); // SUBTOTALs count only what shows
+}
+
+/** A cell's text as it's shown (number format included): what filters list and match. */
+function display(sheet, r, c) {
+  const v = book.value(sheet, r, c);
+  if (v === null || v === '') return '';
+  return formatValue(v, formats.get(sheet, r, c));
 }
 
 /** Ctrl+D / Ctrl+R: copies the first row (column) of the selection over the rest, moving formulas. */
@@ -151,21 +312,21 @@ function formatArea() {
 
 /** Changes the looks of a rectangle (default: the selection) as one undo step. */
 function formatCells(change, g = formatArea()) {
-  if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 500000) { status('That’s too many cells to format at once.'); return; }
-  const looks = formats.apply(grid.sheet, g, change);
-  if (!looks.length) return;
-  undo.push({ looks });
-  if (undo.length > 500) undo.shift();
-  redo.length = 0;
-  grid.draw();
-  showFormat();
-  scheduleSave();
+  const error = transact((tx) => tx.looks(grid.sheet, g, change));
+  if (error) status(error);
 }
 
 /** Bold, italic…: on for every cell unless the active cell already has it. */
 function toggle(key) {
   const on = !formats.get(grid.sheet, grid.sel.r, grid.sel.c)[key];
   formatCells((f) => ({ ...f, [key]: on ? 1 : 0 }));
+}
+
+/** More or fewer decimals, starting from what the active cell shows. */
+function decimals(step) {
+  const f = formats.get(grid.sheet, grid.sel.r, grid.sel.c);
+  const dp = Math.max(0, Math.min(10, decimalsOf(f, book.value(grid.sheet, grid.sel.r, grid.sel.c)) + step));
+  formatCells((x) => ({ ...x, dp }));
 }
 
 const SWATCHES = ['#000000', '#434343', '#666666', '#999999', '#cccccc', '#ffffff',
@@ -250,6 +411,8 @@ function showFormat() {
   for (const b of document.querySelectorAll('[data-fmt]')) b.setAttribute('aria-pressed', f[b.dataset.fmt] ? 'true' : 'false');
   for (const b of document.querySelectorAll('[data-align]')) b.setAttribute('aria-pressed', f.align === b.dataset.align ? 'true' : 'false');
   $('fmt-size').value = String(f.size || DEFAULT_SIZE);
+  $('fmt-number').value = f.nf || 'general';
+  $('table-btn').setAttribute('aria-pressed', tables.at(grid.sheet, grid.sel.r, grid.sel.c) ? 'true' : 'false');
   const match = Object.entries(STYLES).find(([, st]) => Object.keys(st.f).length && Object.entries(st.f).every(([k, v]) => f[k] === v));
   $('fmt-style').value = match ? match[0] : 'normal';
 }
@@ -269,6 +432,21 @@ function setupFormatBar() {
     }, g);
     grid.focus();
   });
+  const nf = $('fmt-number');
+  for (const [k, v] of Object.entries(NUMBER_FORMATS)) nf.add(new Option(v.label, k));
+  nf.addEventListener('change', () => { formatCells((f) => ({ ...f, nf: nf.value, dp: undefined, sym: undefined })); grid.focus(); });
+  for (const b of document.querySelectorAll('[data-nf]')) {
+    b.addEventListener('click', () => {
+      const want = b.dataset.nf;
+      const on = formats.get(grid.sheet, grid.sel.r, grid.sel.c).nf !== want;
+      formatCells((f) => ({ ...f, nf: on ? want : '', dp: undefined, sym: undefined }));
+      grid.focus();
+    });
+  }
+  $('dp-more').addEventListener('click', () => { decimals(1); grid.focus(); });
+  $('dp-less').addEventListener('click', () => { decimals(-1); grid.focus(); });
+  $('table-btn').addEventListener('click', (e) => panels.tableMenu(e.currentTarget));
+  $('highlight-btn').addEventListener('click', (e) => panels.highlightMenu(e.currentTarget));
   const size = $('fmt-size');
   for (const n of SIZES) size.add(new Option(String(n), String(n)));
   size.addEventListener('change', () => { formatCells((f) => ({ ...f, size: Number(size.value) })); grid.focus(); });
@@ -350,6 +528,31 @@ function renderTabs() {
   bar.append(add);
 }
 
+/**
+ * What tables and highlight rules add to each cell's own format, for the grid's drawing: the table's
+ * look goes under the cell's format (what you set by hand wins), highlight rules go on top.
+ */
+function lookLayer(sheet) {
+  const ts = tables.list.filter((t) => t.sheet === sheet);
+  const cf = rules.on(sheet);
+  if (!ts.length && !cf) return null;
+  return (r, c, f) => {
+    let out = f;
+    if (ts.length) {
+      const t = ts.find((x) => r >= x.r1 && r <= x.r2 && c >= x.c1 && c <= x.c2);
+      if (t) {
+        const tl = tables.look(t, r, c, r === grid.sel.r && c === grid.sel.c);
+        if (tl) out = { ...tl, ...f };
+      }
+    }
+    if (cf) {
+      const add = rules.lookFor(sheet, r, c, book.value(sheet, r, c), book);
+      if (add) out = { ...out, ...add };
+    }
+    return out;
+  };
+}
+
 function start() {
   grid = new Grid($('grid'), book, {
     onSelect: showActive,
@@ -361,13 +564,19 @@ function start() {
     onEditing: (text) => { $('formula').value = text; },
     onFormat: toggle,
     onFormatCells: (g, change) => formatCells(change, g),
+    onTable: () => panels.makeTable(),
+    onCellButton: (r, c, rect) => panels.onCellButton(r, c, rect),
+    look: lookLayer,
     formats,
   });
 
+  book.rowHidden = (s, r) => grid.hiddenOn(s, r);
+  panels = setupPanels({ book, formats, tables, rules, grid, transact, status, display, UserError, writeTotals });
   setupFormatBar();
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { saved = null; }
   if (saved?.sheets?.length) restore(saved); else book.addSheet('Sheet1');
+  refilter();
   grid.draw();
   renderTabs();
   showActive();
@@ -411,7 +620,7 @@ function start() {
   $('undo').addEventListener('click', () => { stepUndo(false); grid.focus(); });
   $('redo').addEventListener('click', () => { stepUndo(true); grid.focus(); });
   grid.focus();
-  window.xeCell = { book, grid, formats }; // handy from the developer console
+  window.xeCell = { book, grid, formats, tables, rules }; // handy from the developer console
 }
 
 start();

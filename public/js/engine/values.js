@@ -44,6 +44,9 @@ export function toNumber(v) {
 export function parseNumber(t) {
   let s = t;
   let pct = false;
+  // A currency sign before the number ($12, -$12, $-12) is only how it's shown.
+  const cur = /^([+-]?)[$€£¥]\s?([+-]?)(.*)$/.exec(s);
+  if (cur) { if (cur[1] && cur[2]) return null; s = (cur[1] || cur[2]) + cur[3]; }
   if (s.endsWith('%')) { pct = true; s = s.slice(0, -1).trim(); }
   if (/^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/,/g, '');
   if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return null;
@@ -111,10 +114,94 @@ export function parseInput(text) {
   const trimmed = t.trim();
   const n = parseNumber(trimmed);
   if (n !== null) return n;
+  const d = parseDate(trimmed);
+  if (d !== null) return d;
   const u = trimmed.toUpperCase();
   if (u === 'TRUE') return true;
   if (u === 'FALSE') return false;
   const e = errorOf(u);
   if (e) return e;
   return t;
+}
+
+// ---- Dates and times typed into a cell become serial numbers (days since 1899-12-30, like other spreadsheets) ----
+
+const EPOCH = 25569; // the serial number of 1970-01-01
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const TIME = String.raw`(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?\s*([ap]\.?m\.?)?`;
+const RE = {
+  iso: new RegExp(String.raw`^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]${TIME})?$`, 'i'),
+  us: new RegExp(String.raw`^(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})(?:\s+${TIME})?$`, 'i'),
+  mdy: new RegExp(String.raw`^([a-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})(?:\s+${TIME})?$`, 'i'),
+  dmy: new RegExp(String.raw`^(\d{1,2})\s+([a-z]{3,9})\.?,?\s+(\d{4})(?:\s+${TIME})?$`, 'i'),
+  time: new RegExp(String.raw`^${TIME}$`, 'i'),
+};
+
+function monthOf(name) {
+  const i = MONTHS.indexOf(name.slice(0, 3).toLowerCase());
+  return i < 0 ? 0 : i + 1;
+}
+
+function serialDate(y, m, d) {
+  if (y < 100) y += y < 30 ? 2000 : 1900;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  const ms = Date.UTC(y, m - 1, d);
+  const back = new Date(ms);
+  if (back.getUTCDate() !== d) return null; // 31 April and the like
+  return ms / 86400000 + EPOCH;
+}
+
+function timeFraction(h, mi, sec, ampm) {
+  if (h === undefined) return 0;
+  let hh = Number(h);
+  const mm = Number(mi);
+  const ss = sec ? Number(sec) : 0;
+  if (ampm) {
+    if (hh < 1 || hh > 12) return null;
+    const pm = ampm[0].toLowerCase() === 'p';
+    hh = (hh % 12) + (pm ? 12 : 0);
+  }
+  if (hh > 23 || mm > 59 || ss >= 60) return null;
+  return (hh * 3600 + mm * 60 + ss) / 86400;
+}
+
+/** What kind of date/time some text is ('date' | 'datetime' | 'time') and its serial, or null. */
+export function readDate(t) {
+  let m;
+  let date = null;
+  let rest;
+  if ((m = RE.iso.exec(t))) { date = serialDate(+m[1], +m[2], +m[3]); rest = m.slice(4); }
+  else if ((m = RE.us.exec(t))) { date = serialDate(+m[3], +m[1], +m[2]); rest = m.slice(4); }
+  else if ((m = RE.mdy.exec(t)) && monthOf(m[1])) { date = serialDate(+m[3], monthOf(m[1]), +m[2]); rest = m.slice(4); }
+  else if ((m = RE.dmy.exec(t)) && monthOf(m[2])) { date = serialDate(+m[3], monthOf(m[2]), +m[1]); rest = m.slice(4); }
+  else if ((m = RE.time.exec(t))) {
+    const f = timeFraction(m[1], m[2], m[3], m[4]);
+    return f === null ? null : { kind: 'time', value: f };
+  }
+  if (date === null) return null;
+  const f = timeFraction(...rest);
+  if (f === null) return null;
+  return { kind: rest[0] === undefined ? 'date' : 'datetime', value: date + f };
+}
+
+export function parseDate(t) {
+  const d = readDate(t);
+  return d ? d.value : null;
+}
+
+/**
+ * How typed text suggests showing its number: { nf, dp } for "$1,234.50" (currency), "12.5%"
+ * (percent), "1,234" (number), dates and times; null for anything else.
+ */
+export function inputKind(text) {
+  const t = String(text ?? '').trim();
+  if (!t || t.startsWith("'") || t.startsWith('=')) return null;
+  const d = readDate(t);
+  if (d) return { nf: d.kind };
+  if (parseNumber(t) === null) return null;
+  const decimals = (/\.(\d+)/.exec(t)?.[1] || '').length;
+  if (/[$€£¥]/.test(t)) return { nf: 'currency', dp: decimals || 2, sym: /[$€£¥]/.exec(t)[0] };
+  if (t.endsWith('%')) return { nf: 'percent', dp: decimals };
+  if (/\d,\d{3}/.test(t)) return { nf: 'number', dp: decimals };
+  return null;
 }

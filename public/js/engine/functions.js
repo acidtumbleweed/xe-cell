@@ -156,6 +156,9 @@ function lookupIndex(range, v, exact) {
 
 export const FUNCTIONS = {
   // Maths
+  // SUBTOTAL(code, ranges…): 1–11 / 101–111 = AVERAGE, COUNT, COUNTA, MAX, MIN, PRODUCT, STDEV, STDEVP,
+  // SUM, VAR, VARP over the rows a filter shows, leaving out other SUBTOTALs (so totals don't count twice).
+  SUBTOTAL: { volatile: true, fn: subtotal },
   SUM: aggregate((a, n) => a + n, () => 0, (a) => a),
   PRODUCT: aggregate((a, n) => a * n, () => 1, (a) => a),
   MIN: aggregate((a, n) => (n < a ? n : a), () => Infinity, (a) => (a === Infinity ? 0 : a)),
@@ -240,6 +243,49 @@ export const FUNCTIONS = {
 };
 
 // How many cells each() visits (it stops at the used area); the rest of a range is empty.
+function subtotal([code, ...ranges]) {
+  const n = num(code);
+  if (err(n)) return n;
+  const op = Math.trunc(n) % 100;
+  if (op < 1 || op > 11 || ranges.length === 0) return ERR.VALUE;
+  const nums = [];
+  let filled = 0;
+  for (const a of ranges) {
+    if (!(a instanceof Range)) return ERR.VALUE;
+    const book = a.book;
+    let bad = null;
+    a.eachFilled((v, r, c) => {
+      if (bad) return;
+      const row = a.r1 + r;
+      if (book.rowHidden && book.rowHidden(a.sheet, row)) return;
+      const f = book.formula(a.sheet, row, a.c1 + c);
+      if (f && /^=\s*SUBTOTAL\s*\(/i.test(f)) return;
+      if (v === null || v === '') return;
+      if (err(v)) { bad = v; return; }
+      filled++;
+      if (typeof v === 'number') nums.push(v);
+    });
+    if (bad) return bad;
+  }
+  const k = nums.length;
+  const sum = nums.reduce((s, x) => s + x, 0);
+  const mean = k ? sum / k : 0;
+  const ss = nums.reduce((s, x) => s + (x - mean) ** 2, 0);
+  switch (op) {
+    case 1: return k ? mean : ERR.DIV0;
+    case 2: return k;
+    case 3: return filled;
+    case 4: return k ? Math.max(...nums) : 0;
+    case 5: return k ? Math.min(...nums) : 0;
+    case 6: return nums.reduce((s, x) => s * x, 1);
+    case 7: return k > 1 ? Math.sqrt(ss / (k - 1)) : ERR.DIV0;
+    case 8: return k ? Math.sqrt(ss / k) : ERR.DIV0;
+    case 9: return sum;
+    case 10: return k > 1 ? ss / (k - 1) : ERR.DIV0;
+    default: return k ? ss / k : ERR.DIV0;
+  }
+}
+
 function countVisited(r) {
   const used = r.book.usedArea(r.sheet);
   const rows = Math.max(0, Math.min(r.r2, used.r2) - r.r1 + 1);

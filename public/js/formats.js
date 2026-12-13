@@ -1,15 +1,79 @@
 // Cell formatting: bold, italic, underline, strike, size, colours, alignment and borders. Formats are
 // interned: every distinct look is stored once in `styles` and a cell holds only its index, so a column
 // of a thousand bold cells costs a thousand small numbers, not a thousand objects.
-import { MAX_COLS } from './engine/index.js';
+import { MAX_COLS, toText, isError } from './engine/index.js';
 
 /**
  * A format: { b, i, u, s (strike), size, color, fill, align ('left'|'center'|'right'),
  * bt, br, bb, bl (border colours: top, right, bottom, left) }. Missing = the default.
  */
-export const KEYS = ['b', 'i', 'u', 's', 'size', 'color', 'fill', 'align', 'bt', 'br', 'bb', 'bl'];
+export const KEYS = ['b', 'i', 'u', 's', 'size', 'color', 'fill', 'align', 'bt', 'br', 'bb', 'bl', 'nf', 'dp', 'sym'];
 export const DEFAULT_SIZE = 13;
 export const SIZES = [9, 10, 11, 12, 13, 14, 16, 18, 20];
+
+// ---- Number formats: how a number is shown (the value itself never changes) ----
+
+/** nf → label and default decimals. */
+export const NUMBER_FORMATS = {
+  general: { label: 'General' },
+  number: { label: 'Number', dp: 2 },
+  currency: { label: 'Currency', dp: 2 },
+  accounting: { label: 'Accounting', dp: 2 },
+  percent: { label: 'Percent', dp: 0 },
+  scientific: { label: 'Scientific', dp: 2 },
+  date: { label: 'Short date' },
+  longdate: { label: 'Long date' },
+  time: { label: 'Time' },
+  datetime: { label: 'Date and time' },
+};
+
+const EPOCH = 25569;
+const grouped = (n, dp) => n.toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+const dateOf = (v) => new Date(Math.round((v - EPOCH) * 86400000));
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function clock(d) {
+  const h = d.getUTCHours();
+  const m = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** Decimals a format shows (its own, else the format's default, else what the number has). */
+export function decimalsOf(f, v) {
+  if (f.dp !== undefined) return f.dp;
+  const d = NUMBER_FORMATS[f.nf || 'general'].dp;
+  if (d !== undefined) return d;
+  if (typeof v !== 'number') return 0;
+  const s = toText(v);
+  return s.includes('e') ? 0 : (s.split('.')[1] || '').length;
+}
+
+/** A value as its cell shows it under a format. */
+export function formatValue(v, f) {
+  if (isError(v)) return v.code;
+  if (typeof v !== 'number' || !f.nf) {
+    if (typeof v === 'number' && f.dp !== undefined) return grouped(v, f.dp).replace(/,/g, '');
+    return toText(v);
+  }
+  const dp = decimalsOf(f, v);
+  switch (f.nf) {
+    case 'number': return grouped(v, dp);
+    case 'currency': return (v < 0 ? '-' : '') + (f.sym || '$') + grouped(Math.abs(v), dp);
+    case 'accounting': return v < 0 ? `(${f.sym || '$'}${grouped(-v, dp)})` : `${f.sym || '$'}${grouped(v, dp)} `;
+    case 'percent': return grouped(v * 100, dp).replace(/,/g, '') + '%';
+    case 'scientific': return v.toExponential(dp).replace(/e([+-])(\d)$/, 'E$10$2').replace('e', 'E');
+    case 'date': case 'longdate': case 'time': case 'datetime': {
+      if (v < 0 || v > 2958465) return '#'.repeat(8); // before 1900 or after 9999
+      const d = dateOf(v);
+      const short = `${d.getUTCMonth() + 1}/${d.getUTCDate()}/${d.getUTCFullYear()}`;
+      if (f.nf === 'date') return short;
+      if (f.nf === 'longdate') return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+      if (f.nf === 'time') return clock(d);
+      return short + ' ' + clock(d);
+    }
+    default: return toText(v);
+  }
+}
 
 /** Named looks, like other spreadsheets' cell styles. A style sets the text and fill, never borders. */
 export const STYLES = {
@@ -31,9 +95,11 @@ export function clean(f) {
   const out = {};
   for (const k of KEYS) {
     const v = f[k];
-    if (v === undefined || v === null || v === '' || v === 0 || v === false) continue;
+    if (v === undefined || v === null || v === '' || v === false || (v === 0 && k !== 'dp')) continue;
     if (k === 'size' && v === DEFAULT_SIZE) continue;
     if (k === 'align' && !['left', 'center', 'right'].includes(v)) continue;
+    if (k === 'nf' && (v === 'general' || !NUMBER_FORMATS[v])) continue;
+    if (k === 'dp' && !(v >= 0 && v <= 10)) continue;
     out[k] = v;
   }
   return out;
@@ -104,7 +170,9 @@ export class Formats {
 
   /** Puts back one side of a list of changes (back = the "before" values). */
   undo(changes, back) {
-    for (const [s, r, c, before, after] of changes) this.setId(s, r, c, back ? before : after);
+    // Backwards when undoing, so a cell changed twice in one step ends at its first "before".
+    if (back) for (let i = changes.length - 1; i >= 0; i--) { const [s, r, c, before] = changes[i]; this.setId(s, r, c, before); }
+    else for (const [s, r, c, , after] of changes) this.setId(s, r, c, after);
   }
 
   /** Every formatted cell of a sheet as [r, c, index] (for saving). */

@@ -17,9 +17,18 @@ must not reach the disk).
   Rerun `node benchmarks/engine.mjs` after changing the engine and update README's numbers.
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
-- Tests (keep green): `node tests/engine.test.mjs` and `node tests/formats.test.mjs`.
+- Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`.
 - **Grid** (`public/js/grid.js`: canvas, selection, keys, editor, clipboard) + `public/js/app.js` (undo, formula
   bar, tabs, autosave: debounced, and on `pagehide`). Formats = `public/js/formats.js` (interned looks per
   cell, `apply` returns undo changes; a new format field = `KEYS` + drawing in `Grid.draw/drawValue` + the toolbar).
   pages/ changed = rebuild: `vendor/bin/phpxe build pages build --config=phpxe.json --format=php`. Browser check:
   `php -S 127.0.0.1:8200 -t public public/index.php` + Playwright.
+- **Every change goes through `transact(fn)`** in app.js (`tx.cells`, `tx.looks`; tables and rules are
+  compared as JSON before/after): one undo step, and a thrown `UserError`/`FormulaError` puts everything back.
+  `commit()` = typed/pasted cells + `autoFormat` (values.js `inputKind`) + `growTables`.
+- **Tables** = `public/js/tables.js` (plain data + plans: `sortPlan`, `hiddenRows`, `totalCells`, `carryFormulas`);
+  menus in `panels.js`. Filters hide rows: `grid.setHidden(sheet, sortedRows)` (`rowY/rowAt/stepRow` skip them;
+  never assume row y = r × ROW_H) and `book.rowHidden` for `SUBTOTAL`. `refilter()` runs when tables change.
+- **Highlight rules** = `public/js/cond.js` (`Rules.lookFor`, stats cached per `version`, bumped on cell changes).
+  The grid asks `hooks.look(sheet)` per draw: table look under the cell's own format, rules on top (`bar`, `btn` keys).
+- Number formats: `formats.js` `NUMBER_FORMATS`/`formatValue` (`nf`, `dp`, `sym`); filters match the shown text.

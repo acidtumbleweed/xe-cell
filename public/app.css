@@ -80,3 +80,31 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .swatches { display: grid; grid-template-columns: repeat(6, 22px); gap: 4px; padding: 4px 8px; }
 .swatches .sw { width: 22px; height: 22px; padding: 0; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
 .swatches .sw.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ribbon button.small { font-size: 12px; }
+.ribbon button.wide { padding: 0 8px; font-size: 13px; }
+
+.popup { min-width: 200px; max-width: 320px; }
+.popup hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--border); }
+.popup .item:disabled { color: var(--muted); cursor: default; background: none; }
+.popup label.item input { margin: 0; }
+.menu-input { height: 28px; margin: 2px 4px 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: inherit; }
+.menu-input:focus { border-color: var(--accent); outline: none; }
+.swatches .sw.bar { background-color: var(--grid-bg); }
+.filter-menu { width: 280px; }
+.filter-list { max-height: 260px; overflow: auto; margin: 0 4px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); }
+.filter-row { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.filter-row:hover { background: var(--bg); }
+.filter-row span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.filter-row small { color: var(--muted); }
+.filter-row.all { font-weight: 600; }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 4px 2px; }
+.dialog-buttons button { height: 28px; padding: 0 14px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: inherit; cursor: pointer; }
+.dialog-buttons button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.dialog-back { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0, 0, 0, 0.25); }
+.dialog { width: 340px; padding: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25); display: flex; flex-direction: column; gap: 10px; }
+.dialog h2 { margin: 0 0 4px; font-size: 15px; }
+.dialog label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.dialog input, .dialog select { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px system-ui, sans-serif; }
+.dialog input:focus, .dialog select:focus { border-color: var(--accent); outline: none; }
+.popup { max-height: calc(100vh - 8px); overflow-y: auto; }

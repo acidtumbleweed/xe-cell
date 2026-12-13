@@ -100,6 +100,7 @@ export class Workbook {
     this.cellDeps = new Map(); // cell key → the formula key reading that one cell, or a Set when several do
     this.rangeDeps = new Map(); // sheet * MAX_COLS + col → Set of { r1, r2, f } reading rows of that column
     this.volatiles = new Set(); // formula keys that recalculate every time
+    this.rowHidden = null; // (sheet, r) → true for rows a filter hides (SUBTOTAL skips them)
     this.functions = new Map(Object.entries(FUNCTIONS));
     this.names = new Map(); // defined names → value (later: ranges and formulas)
     this.stats = { evaluated: 0 }; // formulas evaluated by the last recalculation

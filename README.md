@@ -19,7 +19,7 @@ phpxe-desktop build
 `public/js/engine/` calculates workbooks in plain JavaScript (the same code runs in the window and in
 Node): formulas with Excel's operators and precedence, references across sheets (`'My data'!A1`), whole
 columns and rows (`A:A`, `3:5`), errors that flow through (`#DIV/0!`, `#N/A`, `#CIRC!` for loops) and
-71 functions (SUM…, SUMIFS/COUNTIFS, IF/IFS/IFERROR, text, VLOOKUP/XLOOKUP/INDEX/MATCH, dates).
+72 functions (SUM…, SUMIFS/COUNTIFS, IF/IFS/IFERROR, text, VLOOKUP/XLOOKUP/INDEX/MATCH, dates).
 Custom functions: `book.defineFunction('DOUBLE', ([x]) => …)`.
 
 ```js
@@ -61,5 +61,23 @@ Formatting (the toolbar above the formula bar): cell styles (Title, Headings, To
 Note, Input), text size, bold/italic/underline/strike (Ctrl+B/I/U/5), text and fill colours, borders (all,
 outside, inside, one side, none; in any colour), alignment, and clear. Looks are stored once and shared
 (`public/js/formats.js`), undo covers them, and pasting cells copied in the app carries them along.
+
+Number formats: General, Number, Currency, Accounting, Percent, Scientific, short and long dates, time,
+date and time, plus more/fewer decimals. Typing `$12.50`, `15%`, `1,200`, `3/14/2025`, `2025-03-14 9:30`,
+`Mar 14, 2025` or `9:30 pm` stores the number (dates as serial days, like other spreadsheets) and gives the
+cell that format.
+
+**Tables** (Table ▾ or Ctrl+T; one cell selected = the block of data around it): a header row with banded
+rows in five colours. Type in the row under a table or the column beside it and the table grows; a formula
+typed into an empty table column fills the whole column, and new rows carry those formulas down. Each
+header's ▾ sorts (formulas move with their rows) and filters by value, with a search box; filtered rows are
+hidden, their row numbers turn blue, and copying takes only what shows. The table menu renames it, changes
+its colour, switches filter buttons, banded rows and a total row (Sum, Average, Count, Min, Max… through
+`SUBTOTAL`, which counts only the rows a filter shows), clears filters, or removes the table.
+
+**Highlight ▾** (conditional formatting) for the selection: greater/less than, between, equal to, text
+that contains, duplicate or unique values, top/bottom N, above/below average, blank cells, each in one of
+six looks; data bars in five colours and four colour scales. Rules over whole columns cover rows added
+later, and rules over a table's data follow it as it grows.
 
 Run it in a browser: `php -S 127.0.0.1:8200 -t public public/index.php`.
