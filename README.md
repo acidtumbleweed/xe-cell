@@ -93,6 +93,8 @@ lists. With "Only allow these choices" anything else typed in is refused, and wh
 list's spelling (`plums` → `Plums`). Choices show as their cells do (a currency column lists `$1.20`), and a
 number typed matches by value (`1.2` picks `$1.20`). Renaming the table, the column or the sheet updates the list.
 
-**Sheets**: + adds one; double-click a tab to rename it (formulas and dropdowns that name it follow; undo puts it back).
+**Sheets**: + adds one; double-click a tab to rename it (formulas and dropdowns that name it follow); drag a tab to
+move it; right-click a tab to rename, insert a sheet before it, move it left or right, or delete it. Deleting turns
+references to the sheet into `#REF!` and takes its tables, rules and dropdowns with it; Ctrl+Z brings it all back.
 
 Run it in a browser: `php -S 127.0.0.1:8200 -t public public/index.php`.

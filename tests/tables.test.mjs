@@ -143,6 +143,30 @@ eq(rules.list.length, 1, 'clearing a column keeps other rules');
   eq(renameSheetRefs('=data!B2+Other!A1', 'Data', 'New'), '=New!B2+Other!A1', 'any case, only that sheet');
 }
 
+// Deleting and moving sheets
+{
+  const b = new Workbook();
+  b.addSheet('A'); b.addSheet('B'); b.addSheet('C');
+  b.setMany([[1, 0, 0, '5'], [0, 0, 0, '=B!A1*2'], [2, 0, 0, '=SUM(B!A1:A3)+1']]);
+  const before = b.sheetState();
+  const e = b.deleteSheet(1);
+  eq(e, [[0, 0, 0, '=#REF!*2'], [2, 0, 0, '=SUM(#REF!)+1'], [1, 0, 0, '']], 'references become #REF!, its cells are emptied');
+  const back = e.map(([s, r, c]) => [s, r, c, b.input(s, r, c)]);
+  b.setMany(e);
+  eq([b.order, b.sheetId('B')], [[0, 2], -1], 'gone from the tabs and its name is free');
+  b.setSheetState(before);
+  b.setMany(back);
+  eq([b.order, b.value(0, 0, 0), b.value(2, 0, 0)], [[0, 1, 2], 10, 6], 'undo brings it back with its formulas');
+  b.moveSheet(2, 0);
+  eq(b.order, [2, 0, 1], 'move to the front');
+  b.moveSheet(2, 9);
+  eq(b.order, [0, 1, 2], 'move past the end = last');
+  b.deleteSheet(0); b.deleteSheet(1);
+  let msg = '';
+  try { b.deleteSheet(2); } catch (x) { msg = x.message; }
+  eq(msg, 'A workbook keeps at least one sheet.', 'the last sheet stays');
+}
+
 // Dropdown lists
 {
   const b = new Workbook();

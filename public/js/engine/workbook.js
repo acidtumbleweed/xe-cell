@@ -2,7 +2,7 @@
 // graph, and recalculation of only what a change reaches (in dependency order, cycles = #CIRC!).
 import { keyOf, sheetOfKey, rowOfKey, colOfKey, MAX_COLS } from './address.js';
 import { ERR, parseInput } from './values.js';
-import { parse, FormulaError, renameSheetRefs } from './parser.js';
+import { parse, FormulaError, renameSheetRefs, dropSheetRefs } from './parser.js';
 import { compile, shapeOf, resolveRefs, resolveRanges } from './compile.js';
 import { FUNCTIONS } from './functions.js';
 
@@ -80,6 +80,7 @@ class Sheet {
     this.cols = []; // Column per column index, made on first write
     this.maxRow = -1;
     this.maxCol = -1;
+    this.deleted = false;
   }
 }
 
@@ -100,7 +101,8 @@ class Formula {
 
 export class Workbook {
   constructor() {
-    this.sheets = [];
+    this.sheets = []; // by id; ids never change (a deleted sheet stays here, marked deleted)
+    this.order = []; // ids of the sheets shown, in tab order
     this.byName = new Map();
     this.formulas = new Map(); // cell key → Formula
     this.cellDeps = new Map(); // cell key → the formula key reading that one cell, or a Set when several do
@@ -126,6 +128,7 @@ export class Workbook {
     if (this.byName.has(name.toUpperCase())) throw new Error('There is already a sheet called ' + name + '.');
     const id = this.sheets.length;
     this.sheets.push(new Sheet(id, name));
+    this.order.push(id);
     this.byName.set(name.toUpperCase(), id);
     return id;
   }
@@ -168,6 +171,55 @@ export class Workbook {
     this.templates.clear(); // templates compiled while a name was unknown hold #REF! for it
     if (again.length) this.setMany(again);
     return entries;
+  }
+
+  /**
+   * Deletes a sheet and returns the cell changes that go with it, for the caller to write (app.js: tx.cells,
+   * so undo covers them): its own cells emptied, and references to it elsewhere turned into #REF!.
+   * The sheet keeps its id (hidden); sheetState()/setSheetState() bring it back.
+   */
+  deleteSheet(id) {
+    const s = this.sheets[id];
+    if (s.deleted) return [];
+    if (this.order.length < 2) throw new Error('A workbook keeps at least one sheet.');
+    const entries = [];
+    const key = s.name.toUpperCase();
+    for (const [k, f] of this.formulas) {
+      const sh = sheetOfKey(k);
+      if (sh === id || !f.source.toUpperCase().includes(key)) continue;
+      const next = dropSheetRefs('=' + f.source, s.name);
+      if (next !== '=' + f.source) entries.push([sh, rowOfKey(k), colOfKey(k), next]);
+    }
+    for (let c = 0; c <= s.maxCol; c++) {
+      const col = s.cols[c];
+      if (!col) continue;
+      for (let r = 0; r < col.len; r++) if (this.input(id, r, c) !== '') entries.push([id, r, c, '']);
+    }
+    this.setSheetState({ order: this.order.filter((x) => x !== id), deleted: [...this.deletedIds(), id] });
+    return entries;
+  }
+
+  /** Moves a sheet to a position in the tab order (0 = first). */
+  moveSheet(id, to) {
+    const order = this.order.filter((x) => x !== id);
+    order.splice(Math.max(0, Math.min(to, order.length)), 0, id);
+    this.order = order;
+  }
+
+  deletedIds() { return this.sheets.filter((s) => s.deleted).map((s) => s.id); }
+
+  /** Tab order and deleted sheets, for undo. */
+  sheetState() { return { order: [...this.order], deleted: this.deletedIds() }; }
+
+  setSheetState({ order, deleted }) {
+    const gone = new Set(deleted);
+    for (const s of this.sheets) {
+      s.deleted = gone.has(s.id);
+      if (s.deleted) { if (this.byName.get(s.name.toUpperCase()) === s.id) this.byName.delete(s.name.toUpperCase()); }
+      else this.byName.set(s.name.toUpperCase(), s.id);
+    }
+    this.order = [...order];
+    this.templates.clear(); // templates compiled for a name that came or went
   }
 
   /** A sheet's id by name (any case), or -1. */

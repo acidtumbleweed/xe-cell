@@ -39,6 +39,9 @@ must not reach the disk).
 - **Sheet renames** = `tx.renameSheet(id, name)` (app.js): `book.renameSheet` checks the name, returns the formula
   rewrites (`renameSheetRefs`) for `tx.cells`, recompiles formulas that already named the new name (clears the
   template cache); `step.sheet` = [id, old, new] is undone before the cells.
+- **Sheet ids never change**: `book.sheets` is by id (a deleted sheet stays, `deleted`), `book.order` = the tabs. Loop over
+  `book.order` for what's shown. `tx.addSheet/deleteSheet/moveSheet`; `book.sheetState()` is compared in `transact` and
+  restored before cells on undo. Saving writes only `order`'s sheets and renumbers `sheet` on tables, rules and lists.
 - **Highlight rules** = `public/js/cond.js` (`Rules.lookFor`, stats cached per `version`, bumped on cell changes).
   The grid asks `hooks.look(sheet)` per draw: table look under the cell's own format, rules on top (`bar`, `btn` keys).
 - Number formats: `formats.js` `NUMBER_FORMATS`/`formatValue` (`nf`, `dp`, `sym`); filters match the shown text.

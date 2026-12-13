@@ -2,5 +2,5 @@
 export { Workbook, FormulaError } from './workbook.js';
 export { ERR, CellError, isError, toText, formatNumber, parseInput, compare, inputKind, readDate } from './values.js';
 export { a1, colName, colIndex, parseA1, parseRange, keyOf, sheetOfKey, rowOfKey, colOfKey, MAX_ROWS, MAX_COLS } from './address.js';
-export { parse, unparse, moveFormula, tableRefText, renameTableRefs, renameSheetRefs } from './parser.js';
+export { parse, unparse, moveFormula, tableRefText, renameTableRefs, renameSheetRefs, dropSheetRefs } from './parser.js';
 export { Range } from './compile.js';

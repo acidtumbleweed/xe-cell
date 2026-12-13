@@ -5,7 +5,7 @@ import { Formats, STYLES, SIZES, DEFAULT_SIZE, NUMBER_FORMATS, withStyle, border
 import { Tables, dataEnd, carryFormulas, headerFixes, totalCells, hiddenRows } from './tables.js';
 import { Lists, matchChoice } from './lists.js';
 import { Rules } from './cond.js';
-import { setupPanels } from './panels.js';
+import { setupPanels, popup, closePopup } from './panels.js';
 
 const STORE = 'xe-cell-book'; // autosave until files arrive (per viewer, this window only)
 const $ = (id) => document.getElementById(id);
@@ -23,13 +23,16 @@ let grid;
 // ---- Saving (a plain list of what was typed: it rebuilds exactly, formulas included) ----
 
 function snapshot() {
+  // Only the sheets shown, in tab order: ids in the file are positions, so things on sheets are renumbered.
+  const at = new Map(book.order.map((id, i) => [id, i]));
+  const onSheets = (items) => items.filter((x) => at.has(x.sheet)).map((x) => ({ ...x, sheet: at.get(x.sheet) }));
   return {
     version: 3,
     styles: formats.styles,
-    tables: tables.list,
-    rules: rules.list,
-    lists: lists.list,
-    sheets: book.sheets.map((s) => {
+    tables: onSheets(tables.list),
+    rules: onSheets(rules.list),
+    lists: onSheets(lists.list),
+    sheets: book.order.map((id) => book.sheets[id]).map((s) => {
       const cells = [];
       for (let c = 0; c <= s.maxCol; c++) {
         const col = s.cols[c];
@@ -99,6 +102,7 @@ function transact(fn) {
   const cells = new Map(); // "s,r,c" → [s, r, c, before, after]
   const looks = [];
   let renamed = null; // [sheet, old name, new name]
+  const sheetsBefore = book.sheetState();
   const t0 = performance.now();
   let evaluated = 0;
   const tx = {
@@ -124,6 +128,22 @@ function transact(fn) {
       lists.renameSheet(old, book.sheets[id].name);
       this.cells(entries);
     },
+    /** Adds a sheet (named SheetN unless a name is given) and returns its id. */
+    addSheet(name) {
+      let n = book.order.length + 1;
+      while (!name && book.sheetId('Sheet' + n) >= 0) n++;
+      try { return book.addSheet(name || 'Sheet' + n); } catch (e) { throw new UserError(e.message); }
+    },
+    /** Deletes a sheet with its tables, rules and dropdowns; references to it become #REF!. */
+    deleteSheet(id) {
+      let entries;
+      try { entries = book.deleteSheet(id); } catch (e) { throw new UserError(e.message); }
+      tables.list = tables.list.filter((t) => t.sheet !== id);
+      rules.load(JSON.stringify(rules.list.filter((x) => x.sheet !== id)));
+      lists.list = lists.list.filter((x) => x.sheet !== id);
+      this.cells(entries);
+    },
+    moveSheet(id, to) { book.moveSheet(id, to); },
     looks(sheet, g, change) {
       if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 500000) throw new UserError('That’s too many cells to format at once.');
       looks.push(...formats.apply(sheet, g, change));
@@ -135,6 +155,7 @@ function transact(fn) {
     // Put back whatever this step had already done.
     formats.undo(looks, true);
     if (renamed) book.renameSheet(renamed[0], renamed[1]);
+    book.setSheetState(sheetsBefore);
     const back = [...cells.values()].map(([s, r, c, b]) => [s, r, c, b]);
     if (back.length) { try { book.setMany(back); } catch { /* the old inputs were valid */ } }
     tables.load(tablesBefore);
@@ -152,7 +173,9 @@ function transact(fn) {
   if (rulesAfter !== rulesBefore) step.rules = [rulesBefore, rulesAfter];
   if (listsAfter !== listsBefore) step.lists = [listsBefore, listsAfter];
   if (renamed) step.sheet = renamed;
-  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists && !step.sheet) return null;
+  const sheetsAfter = book.sheetState();
+  if (JSON.stringify(sheetsAfter) !== JSON.stringify(sheetsBefore)) step.sheets = [sheetsBefore, sheetsAfter];
+  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists && !step.sheet && !step.sheets) return null;
   undo.push(step);
   if (undo.length > 500) undo.shift();
   redo.length = 0;
@@ -167,7 +190,10 @@ function afterChange(step) {
   // Table1[…] references follow the tables: compile them again when a table or a header changed.
   if (step.tables || step.cells.some(([s, r, c]) => tables.list.some((t) => t.sheet === s && r === t.r1 && c >= t.c1 && c <= t.c2))) book.refreshTables();
   if (step.tables) refilter();
-  if (step.sheet) renderTabs();
+  if (step.sheet || step.sheets) {
+    if (book.sheets[grid.sheet].deleted) grid.showSheet(book.order[0]);
+    renderTabs();
+  }
   grid.draw();
   showActive();
   scheduleSave();
@@ -182,6 +208,7 @@ function stepUndo(redoing) {
   if (step.tables) tables.load(step.tables[side]);
   if (step.rules) rules.load(step.rules[side]);
   if (step.lists) lists.load(step.lists[side]);
+  if (step.sheets) book.setSheetState(step.sheets[side]); // before the cells: their texts name sheets
   if (step.sheet) book.renameSheet(step.sheet[0], step.sheet[redoing ? 2 : 1]); // before the cells: their texts name it
   formats.undo(step.looks, !redoing);
   if (step.cells.length) book.setMany(step.cells.map(([s, r, c, b, a]) => [s, r, c, redoing ? a : b]));
@@ -634,31 +661,92 @@ function renameTab(tab, id) {
 function renderTabs() {
   const bar = $('tabs');
   bar.textContent = '';
-  for (const s of book.sheets) {
+  book.order.forEach((id, i) => {
+    const s = book.sheets[id];
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tab' + (s.id === grid.sheet ? ' active' : '');
     b.textContent = s.name;
-    b.title = 'Double-click to rename';
+    b.title = 'Double-click to rename, right-click for more, drag to move';
+    b.draggable = true;
     b.addEventListener('click', () => { if (s.id !== grid.sheet) { grid.showSheet(s.id); renderTabs(); grid.focus(); } });
     b.addEventListener('dblclick', () => renameTab(b, s.id));
+    b.addEventListener('contextmenu', (e) => { e.preventDefault(); tabMenu(b, s.id, i); });
+    // Dragging a tab: drop it before or after another (by which half of the tab the pointer is over).
+    b.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/x-sheet', String(id)); e.dataTransfer.effectAllowed = 'move'; b.classList.add('dragging'); });
+    b.addEventListener('dragend', () => b.classList.remove('dragging'));
+    b.addEventListener('dragover', (e) => {
+      if (!e.dataTransfer.types.includes('text/x-sheet')) return;
+      e.preventDefault();
+      const after = e.offsetX > b.offsetWidth / 2;
+      b.classList.toggle('drop-before', !after);
+      b.classList.toggle('drop-after', after);
+    });
+    b.addEventListener('dragleave', () => b.classList.remove('drop-before', 'drop-after'));
+    b.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const from = Number(e.dataTransfer.getData('text/x-sheet'));
+      const after = b.classList.contains('drop-after');
+      b.classList.remove('drop-before', 'drop-after');
+      if (from === id) return;
+      const rest = book.order.filter((x) => x !== from);
+      moveSheetTo(from, rest.indexOf(id) + (after ? 1 : 0));
+    });
     bar.append(b);
-  }
+  });
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'tab add';
   add.title = 'Add a sheet';
   add.textContent = '+';
-  add.addEventListener('click', () => {
-    let n = book.sheets.length + 1;
-    while (book.sheetId('Sheet' + n) >= 0) n++;
-    const id = book.addSheet('Sheet' + n);
-    grid.showSheet(id);
-    renderTabs();
-    scheduleSave();
-    grid.focus();
-  });
+  add.addEventListener('click', () => addSheetAt(book.order.length));
   bar.append(add);
+}
+
+/** Adds a sheet at a place in the tab order and shows it. */
+function addSheetAt(pos) {
+  let id = -1;
+  const err = transact((tx) => { id = tx.addSheet(); tx.moveSheet(id, pos); });
+  if (err) { status(err); return; }
+  grid.showSheet(id);
+  renderTabs();
+  grid.focus();
+}
+
+function moveSheetTo(id, pos) {
+  const err = transact((tx) => tx.moveSheet(id, pos));
+  if (err) status(err);
+  grid.focus();
+}
+
+function deleteSheet(id) {
+  const name = book.sheets[id].name;
+  const err = transact((tx) => tx.deleteSheet(id));
+  if (err) status(err); else status(`Deleted ${name}. Ctrl+Z brings it back.`);
+  grid.focus();
+}
+
+/** A tab's right-click menu. */
+function tabMenu(tab, id, i) {
+  const last = book.order.length - 1;
+  const it = (label, run, disabled = false) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'item';
+    b.textContent = label;
+    b.disabled = disabled;
+    b.addEventListener('click', () => { closePopup(); run(); });
+    return b;
+  };
+  const hr = document.createElement('hr');
+  popup(tab, [
+    it('Rename', () => renameTab(document.querySelectorAll('#tabs .tab')[i], id)),
+    it('Insert a sheet before', () => addSheetAt(i)),
+    it('Move left', () => moveSheetTo(id, i - 1), i === 0),
+    it('Move right', () => moveSheetTo(id, i + 1), i === last),
+    hr,
+    it('Delete', () => deleteSheet(id), last === 0),
+  ], 'tab-menu');
 }
 
 /**
