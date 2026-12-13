@@ -19,7 +19,7 @@ phpxe-desktop build
 `public/js/engine/` calculates workbooks in plain JavaScript (the same code runs in the window and in
 Node): formulas with Excel's operators and precedence, references across sheets (`'My data'!A1`), whole
 columns and rows (`A:A`, `3:5`), errors that flow through (`#DIV/0!`, `#N/A`, `#CIRC!` for loops) and
-about 80 functions (SUM…, SUMIFS/COUNTIFS, IF/IFS/IFERROR, text, VLOOKUP/XLOOKUP/INDEX/MATCH, dates).
+71 functions (SUM…, SUMIFS/COUNTIFS, IF/IFS/IFERROR, text, VLOOKUP/XLOOKUP/INDEX/MATCH, dates).
 Custom functions: `book.defineFunction('DOUBLE', ([x]) => …)`.
 
 ```js
