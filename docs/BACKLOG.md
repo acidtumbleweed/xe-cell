@@ -1,0 +1,13 @@
+# xe-cell backlog
+
+What's left before a release, in the order it came up. Tick items off as they ship.
+
+- [ ] **Right-click menu.** A context menu on cells, rows and columns: copy, cut, paste, insert and delete rows and
+  columns, resize them. Today columns and rows can't be deleted or resized at all.
+- [ ] **File menu.** Open, save, save as, close, recent files.
+- [ ] **Growing tables.** Typing into the row directly under a table and pressing Enter adds that row to the table and
+  styles it (same for the column beside it). Table tools to resize a table by hand.
+- [ ] **Formula builder.** Help writing formulas: nesting shown clearly, the formula text highlighted and formatted
+  as it's typed, arguments explained.
+- [ ] **xe-agent.** Switch the assistant on and let it do everything a person can do in a sheet: read, write, build
+  formulas and tables, format.
