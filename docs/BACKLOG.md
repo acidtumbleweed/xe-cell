@@ -18,5 +18,8 @@ What's left before a release, in the order it came up. Tick items off as they sh
   Enter); inside a call the arguments are shown with the one being typed marked and a line about the function;
   clicking or dragging cells puts references in; a formula with calls inside calls is laid out nested under the cell;
   the fx button opens a searchable picker of every function by category.)*
-- [ ] **xe-agent.** Switch the assistant on and let it do everything a person can do in a sheet: read, write, build
-  formulas and tables, format.
+- [x] **xe-agent.** Switch the assistant on and let it do everything a person can do in a sheet: read, write, build
+  formulas and tables, format. *(Shipped: 💬 Ask / Ctrl+K opens a drawer beside the grid; asks go through xe-agent
+  with the sheet on show, the tables, the selection and the function list; the assistant can read other cells first,
+  then its changes run in the page through the same code as the buttons (cells and formulas, formats, tables, rows
+  and columns, sheets, sizes, highlight rules, dropdowns), each an undo step, with an Undo for the whole reply.)*

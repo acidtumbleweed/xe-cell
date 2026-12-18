@@ -111,7 +111,37 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .fx-list .fx-item { width: 100%; height: auto; min-height: 28px; padding: 3px 8px; gap: 8px; align-items: baseline; }
 .fx-list .fx-item .fx-about { flex: 1; }
 
-#grid { position: relative; min-height: 0; }
+#grid { position: relative; min-height: 0; flex: 1; min-width: 0; }
+.main { display: flex; min-height: 0; }
+/* The assistant's drawer beside the grid. */
+.ask { height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; white-space: nowrap; }
+.ask:hover { border-color: var(--accent); }
+.ask[aria-pressed="true"] { background: var(--grid-head-active); border-color: var(--accent); }
+.assist { display: flex; flex-direction: column; width: min(380px, 45vw); border-left: 1px solid var(--border); background: var(--panel); }
+.assist-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.assist-head strong { flex: 1; }
+.assist-head .plain { height: 24px; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.assist-head .plain:hover { background: var(--bg); color: var(--text); }
+.msg .undo { background: var(--grid-bg); color: var(--text); cursor: pointer; }
+.msg .undo:hover { border-color: var(--accent); }
+.assist-note { margin: 0; padding: 8px 10px; background: var(--grid-head); color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--border); }
+.assist-thread { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 92%; padding: 7px 10px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.msg.me { align-self: flex-end; background: var(--accent); color: #fff; border-bottom-right-radius: 3px; }
+.msg.them { align-self: flex-start; background: var(--grid-bg); border: 1px solid var(--border); border-bottom-left-radius: 3px; }
+.msg.pending { color: var(--muted); font-style: italic; }
+.msg.err { align-self: flex-start; background: var(--grid-bg); border: 1px solid var(--grid-error); color: var(--grid-error); }
+.msg.hint { align-self: stretch; max-width: none; color: var(--muted); font-size: 12px; }
+.msg .did { margin: 6px 0 0; padding: 0 0 0 2px; list-style: none; font-size: 12px; color: var(--muted); white-space: normal; }
+.msg .did li { padding: 1px 0; }
+.msg .did li.failed { color: var(--grid-error); }
+.msg .undo { margin-top: 6px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 5px; font-size: 12px; }
+.assist-form { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
+.assist-form textarea { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; resize: none; outline: none; }
+.assist-form textarea:focus { border-color: var(--accent); }
+.assist-form button[type="submit"] { align-self: flex-end; height: 30px; padding: 0 14px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
+.assist-form.busy button[type="submit"] { opacity: 0.5; cursor: default; }
+@media (max-width: 760px) { .assist { position: absolute; right: 0; top: 0; bottom: 0; z-index: 5; width: min(380px, 92vw); box-shadow: -6px 0 20px rgba(0, 0, 0, 0.15); } .main { position: relative; } }
 .grid-scroll { position: absolute; inset: 0; overflow: auto; outline: none; }
 .grid-canvas { position: sticky; top: 0; left: 0; display: block; }
 .grid-spacer { position: absolute; top: 0; left: 0; pointer-events: none; }

@@ -18,7 +18,8 @@ must not reach the disk).
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
 - Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`,
-  `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `node tests/formula.test.mjs`, `php tests/files.test.php`.
+  `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `node tests/formula.test.mjs`, `php tests/files.test.php`,
+  `php tests/assistant.test.php`.
 - **Files** = `src/Files.php` (`/api/file/recent|open|save|forget` in public/index.php; POSTs need header
   `X-Xe-Cell: 1` and a loopback Host; `Handle()` routes; dialogs through `Phpxe\Desktop\Desktop` only when
   `IsDesktop()`, else open/save take a path the page already has; `Check()` = absolute, `.xecell`/`.csv` only,
@@ -38,6 +39,19 @@ must not reach the disk).
   `.formula-panel` under the edited cell (suggestions, argument help, structure), `grid.setMarks` outlines in
   `--ref0..5`, the grid's `onPoint` hook (click/drag = a reference at the caret; `grid.dragPoint`), the fx picker).
   The app calls `refresh()` from `showActive`, `onEditing` and the bar's input. Test: `node tests/formula.test.mjs`.
+- **Assistant** = `src/Assistant.php` (`/api/assistant`: GET = `State()` (is xe-agent there, allowed/pending/blocked/off),
+  POST = `Ask(prompt, history, context, steps)`; the POST guard is the one `/api/file` has) + `lib/XeAgent.php` (an
+  identical copy of xe-agent's `client/XeAgent.php`: keep it identical) + `src/AiError.php` (XeAgentError → status +
+  message) + `public/js/assistant.js` (`setupAssistant(app)`: the drawer, `context()`, the `DO` handlers, the ask loop).
+  **The workbook lives in the page**, so the PHP only talks to xe-agent: the page sends the state (the sheet on show's
+  rows as typed + what formulas show, tables, selection, the function list), the answer is `{reply, actions}`
+  (`Schema()`: every property required, options as name/value pairs → `Clean()` turns them into a map) and the page
+  carries the actions out through the same functions as the buttons (`commit`, `transact`, `shiftSheet`, `resizeTable`,
+  `writeTotals`…), each one an undo step (`turn.undo` = depth + count; the Undo button steps back while nothing else
+  happened). A `read` action = a look-up round: the page answers it and asks again with `steps` (≤ `MAX_STEPS`).
+  `System()` is byte-stable (cached by xe-agent); per-request facts go in the user message, the function list comes
+  from the page. A new ability = a type in `READS`/`CHANGES` + its line in `System()` + a `DO` handler (throw
+  `UserError` for anything wrong: it's listed as ✗ and the rest still run). Test: `php tests/assistant.test.php`.
 - **Grid** (`public/js/grid.js`: canvas, selection, keys, editor, clipboard) + `public/js/app.js` (undo, formula
   bar, tabs, autosave: debounced, and on `pagehide`). Formats = `public/js/formats.js` (interned looks per
   cell, `apply` returns undo changes; a new format field = `KEYS` + drawing in `Grid.draw/drawValue` + the toolbar).

@@ -9,6 +9,7 @@ import { setupPanels, popup, closePopup, dialog, el } from './panels.js';
 import { shiftPlan, shiftRect, shiftTable } from './shift.js';
 import { setupFiles } from './files.js';
 import { setupFormulaHelp } from './formula.js';
+import { setupAssistant } from './assistant.js';
 
 const STORE = 'xe-cell-book'; // the autosaved working copy (per viewer, this window only); files are the File menu's
 const $ = (id) => document.getElementById(id);
@@ -21,6 +22,7 @@ const lists = new Lists();
 let panels;
 let files;
 let formulaHelp;
+let assistant;
 const undo = [];
 const redo = [];
 let grid;
@@ -523,6 +525,7 @@ function resizeTable(t, g) {
     if (t.totals) writeTotals(tx, t);
   });
   if (err) status(err); else status(`${t.name} is now ${a1(t.r1, t.c1)}:${a1(t.r2, t.c2)}.`);
+  return err || null;
 }
 
 /** The Resize dialog of the table menu. */
@@ -627,7 +630,7 @@ function shiftSheet(axis, at, n) {
       if (t.totals) writeTotals(tx, t);
     }
   });
-  if (err) { status(err); grid.focus(); return; }
+  if (err) { status(err); grid.focus(); return err; }
   const count = Math.max(1, n);
   if (axis === 'row') grid.sel = { r: at, c: g.c1, r2: Math.min(MAX_ROWS - 1, at + count - 1), c2: g.c2 };
   else grid.sel = { r: g.r1, c: at, r2: g.r2, c2: Math.min(MAX_COLS - 1, at + count - 1) };
@@ -636,6 +639,7 @@ function shiftSheet(axis, at, n) {
   grid.focus();
   const what = axis === 'row' ? 'row' : 'column';
   status(n > 0 ? `Inserted ${n} ${what}${n === 1 ? '' : 's'}.` : `Deleted ${-n} ${what}${n === -1 ? '' : 's'}. Ctrl+Z brings ${n === -1 ? 'it' : 'them'} back.`);
+  return null;
 }
 
 /** Ctrl+plus: rows above the selection, or columns to its left when whole columns are selected. */
@@ -1145,6 +1149,11 @@ function start() {
   });
   $('file-btn').addEventListener('click', (e) => files.menu(e.currentTarget));
   files.init();
+  assistant = setupAssistant({
+    book, grid, tables, rules, lists, formats, transact, commit, shiftSheet, writeTotals, resizeTable, status, renderTabs, showActive, shownText, UserError,
+    undoDepth: () => undo.length,
+    undoOnce: () => stepUndo(false),
+  });
 
   // The formula bar edits the active cell too.
   const bar = $('formula');
@@ -1185,7 +1194,7 @@ function start() {
   $('undo').addEventListener('click', () => { stepUndo(false); grid.focus(); });
   $('redo').addEventListener('click', () => { stepUndo(true); grid.focus(); });
   grid.focus();
-  window.xeCell = { book, grid, formats, tables, rules, lists, files, formulaHelp }; // handy from the developer console
+  window.xeCell = { book, grid, formats, tables, rules, lists, files, formulaHelp, assistant }; // handy from the developer console
 }
 
 start();

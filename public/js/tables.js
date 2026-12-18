@@ -68,8 +68,9 @@ export class Tables {
       if (t.buttons) btn = t.filters[k]?.hide?.length ? 'filter' : t.sort?.col === k ? t.sort.dir : 'menu';
       return { b: 1, color: '#ffffff', fill: st.head, btn };
     }
-    if (t.totals && r === t.r2) return { b: 1, fill: st.total, bt: st.head, btn: active ? 'menu' : null };
-    if (t.banded && (r - t.r1) % 2 === 0) return { fill: st.band };
+    // The fills are fixed light colours, so the text is dark whatever the colour scheme (a cell's own colour still wins).
+    if (t.totals && r === t.r2) return { b: 1, color: '#1d1b18', fill: st.total, bt: st.head, btn: active ? 'menu' : null };
+    if (t.banded && (r - t.r1) % 2 === 0) return { color: '#1d1b18', fill: st.band };
     return null;
   }
 }

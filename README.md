@@ -108,6 +108,18 @@ its colour, switches filter buttons, banded rows and a total row (Sum, Average, 
 should cover: the header row stays, new columns get names, cells left outside stay as they are) or removes it.
 Dragging the small mark at a table's bottom-right corner resizes it with the mouse.
 
+**Assistant** (💬 Ask, or Ctrl+K): a drawer beside the grid where you ask about the sheet or say what to do:
+"total each row in a new column", "make this a table with a total row, sorted by price", "why is C4 #VALUE!?",
+"a sheet for March laid out like this one". It needs [xe-agent](https://github.com/acidtumbleweed/xe-agent) (from
+xe-market) running: the first ask shows up there for you to allow, and nothing leaves the computer except through
+it. Each question goes with the sheet on show (cells as typed and what formulas show, the tables, the selection)
+and the list of functions; the assistant may look at other cells or sheets first (`read`), then answers with
+changes it carries out here, through the same code as the buttons: write cells and formulas, format, number
+formats, styles, borders, tables (make, total row, sort, resize), insert and delete rows and columns, sheets
+(add, rename, delete), widths and heights, highlight rules, dropdown lists. Every change is listed under the
+reply, each is an undo step, and **Undo these changes** under the reply takes them all back. The conversation
+lives in the window until you clear it.
+
 **Highlight ▾** (conditional formatting) for the selection: greater/less than, between, equal to, text
 that contains, duplicate or unique values, top/bottom N, above/below average, blank cells, each in one of
 six looks; data bars in five colours and four colour scales. Rules over whole columns cover rows added

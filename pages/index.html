@@ -41,8 +41,24 @@
             <input id="name-box" class="name-box" aria-label="Cell" spellcheck="false" autocomplete="off">
             <button type="button" id="fx" class="fx" title="Insert a function" data-keeps-edit>fx</button>
             <input id="formula" class="formula" aria-label="Formula" spellcheck="false" autocomplete="off" data-keeps-edit>
+            <button type="button" id="assist-btn" class="ask" title="Ask the assistant (Ctrl+K)" aria-pressed="false">💬 Ask</button>
         </header>
-        <div id="grid"></div>
+        <div class="main">
+            <div id="grid"></div>
+            <aside id="assist" class="assist" hidden aria-label="Assistant">
+                <header class="assist-head">
+                    <strong>Assistant</strong>
+                    <button type="button" id="assist-clear" class="plain" title="Start a new conversation">Clear</button>
+                    <button type="button" id="assist-close" class="plain" title="Close (Ctrl+K)">✕</button>
+                </header>
+                <p id="assist-note" class="assist-note" hidden></p>
+                <div id="assist-thread" class="assist-thread"></div>
+                <form id="assist-form" class="assist-form">
+                    <textarea id="assist-input" rows="2" placeholder="Ask about this sheet, or say what to do… (Enter sends, Shift+Enter = new line)" spellcheck="false"></textarea>
+                    <button type="submit">Ask</button>
+                </form>
+            </aside>
+        </div>
         <footer class="foot">
             <nav id="tabs" class="tabs" aria-label="Sheets"></nav>
             <span id="status" class="status" role="status"></span>
