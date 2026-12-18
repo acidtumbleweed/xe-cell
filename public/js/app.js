@@ -8,6 +8,7 @@ import { Rules } from './cond.js';
 import { setupPanels, popup, closePopup, dialog, el } from './panels.js';
 import { shiftPlan, shiftRect, shiftTable } from './shift.js';
 import { setupFiles } from './files.js';
+import { setupFormulaHelp } from './formula.js';
 
 const STORE = 'xe-cell-book'; // the autosaved working copy (per viewer, this window only); files are the File menu's
 const $ = (id) => document.getElementById(id);
@@ -19,6 +20,7 @@ const rules = new Rules();
 const lists = new Lists();
 let panels;
 let files;
+let formulaHelp;
 const undo = [];
 const redo = [];
 let grid;
@@ -911,6 +913,7 @@ function showActive() {
   const whole = g.r2 - g.r1 + 1 > 1 || g.c2 - g.c1 + 1 > 1;
   $('name-box').value = whole ? a1(g.r1, g.c1) + ':' + a1(g.r2, g.c2) : a1(r, c);
   if (!grid.editing) $('formula').value = book.input(grid.sheet, r, c);
+  formulaHelp?.refresh();
   showSummary(g, whole);
   showFormat();
 }
@@ -1108,7 +1111,8 @@ function start() {
     onEnter: enterIn,
     onTableGrab: (r, c) => { const t = tables.at(grid.sheet, r, c); return t ? { r1: t.r1, c1: t.c1, r2: t.r2, c2: t.c2, least: t.r1 + 1 + (t.totals ? 1 : 0) } : null; },
     onTableResize: (r, c, g) => { const t = tables.at(grid.sheet, r, c); if (t) resizeTable(t, g); },
-    onEditing: (text) => { $('formula').value = text; },
+    onEditing: (text) => { $('formula').value = text; formulaHelp?.refresh(); },
+    onPoint: (r1, c1, r2, c2) => formulaHelp?.point(r1, c1, r2, c2) ?? false,
     onFormat: toggle,
     onFormatCells: (g, change) => formatCells(change, g),
     onTable: () => panels.makeTable(),
@@ -1121,6 +1125,7 @@ function start() {
   book.tableLookup = tableLookup;
   panels = setupPanels({ book, formats, tables, rules, lists, commit, shownText, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs, askTableSize });
   setupFormatBar();
+  formulaHelp = setupFormulaHelp({ bar: $('formula'), grid, book, fx: $('fx') });
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { saved = null; }
   if (saved?.sheets?.length) restore(saved); else book.addSheet('Sheet1');
@@ -1147,7 +1152,7 @@ function start() {
     // Opens the cell's editor without moving focus, so typing stays here.
     if (!grid.editing) grid.startEdit(null, { focus: false });
   });
-  bar.addEventListener('input', () => { grid.editText = bar.value; });
+  bar.addEventListener('input', () => { grid.editText = bar.value; formulaHelp.refresh(); });
   bar.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
@@ -1180,7 +1185,7 @@ function start() {
   $('undo').addEventListener('click', () => { stepUndo(false); grid.focus(); });
   $('redo').addEventListener('click', () => { stepUndo(true); grid.focus(); });
   grid.focus();
-  window.xeCell = { book, grid, formats, tables, rules, lists, files }; // handy from the developer console
+  window.xeCell = { book, grid, formats, tables, rules, lists, files, formulaHelp }; // handy from the developer console
 }
 
 start();

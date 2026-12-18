@@ -12,7 +12,11 @@ What's left before a release, in the order it came up. Tick items off as they sh
   styles it (same for the column beside it). Table tools to resize a table by hand. *(Shipped: typing under a total
   row too (the total row moves down and the cursor follows), Tab from the last cell adds a row, Enter from the last
   row lands under the table, Resize the table… in the table menu, a drag handle at the table's corner.)*
-- [ ] **Formula builder.** Help writing formulas: nesting shown clearly, the formula text highlighted and formatted
-  as it's typed, arguments explained.
+- [x] **Formula builder.** Help writing formulas: nesting shown clearly, the formula text highlighted and formatted
+  as it's typed, arguments explained. *(Shipped: the formula bar colours functions, strings, matching brackets and
+  each reference in the colour of its outline on the grid; typing a name lists functions to finish it (↑ ↓, Tab or
+  Enter); inside a call the arguments are shown with the one being typed marked and a line about the function;
+  clicking or dragging cells puts references in; a formula with calls inside calls is laid out nested under the cell;
+  the fx button opens a searchable picker of every function by category.)*
 - [ ] **xe-agent.** Switch the assistant on and let it do everything a person can do in a sheet: read, write, build
   formulas and tables, format.

@@ -48,6 +48,7 @@ export class Grid {
     this.heights = new Map(); // sheet → Map(row → height)
     this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; // active cell (r, c) and the other corner (r2, c2)
     this.editing = null; // { r, c, input }
+    this.marks = []; // cells a formula being written names: { sheet, r1, c1, r2, c2, color }
 
     host.classList.add('grid');
     host.innerHTML = '';
@@ -335,6 +336,29 @@ export class Grid {
       ctx.setLineDash([5, 3]);
       ctx.strokeRect(Math.round(xOf(d.c1)) + 1, Math.round(yOf(d.r1)) + 1, Math.round(xOf(d.c2 + 1) - xOf(d.c1)) - 1, Math.round(yEnd(d.r2) - yOf(d.r1)) - 1);
       ctx.setLineDash([]);
+    }
+    // The cells a formula being written refers to, in the formula bar's colours (whole columns and rows run
+    // past the edges of the view).
+    for (const m of this.marks) {
+      if (m.sheet !== this.sheet) continue;
+      const mr1 = Math.max(m.r1, r0);
+      const mr2 = Math.min(m.r2, r1);
+      const mc1 = Math.max(m.c1, c0);
+      const mc2 = Math.min(m.c2, c1);
+      if (mr1 > mr2 || mc1 > mc2) continue;
+      let x = Math.round(xOf(mc1)) + 1;
+      let y = Math.round(yOf(mr1)) + 1;
+      let mw = Math.round(xOf(mc2 + 1) - xOf(mc1)) - 1;
+      let mh = Math.round(yEnd(mr2) - yOf(mr1)) - 1;
+      if (m.r1 < r0) { y -= 8; mh += 8; }
+      if (m.r2 > r1) mh += 8;
+      if (m.c1 < c0) { x -= 8; mw += 8; }
+      if (m.c2 > c1) mw += 8;
+      ctx.fillStyle = m.color + '22';
+      ctx.fillRect(x, y, mw, mh);
+      ctx.strokeStyle = m.color;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, mw, mh);
     }
     // The fill handle in the corner.
     ctx.fillStyle = colors.accent;
@@ -629,6 +653,11 @@ export class Grid {
     const h = this.hit(e);
     // Clicks on the scrollbars land outside the drawn area.
     if (h.x > this.view.w || h.y > this.view.h) return;
+    // Writing a formula and clicking a cell puts a reference to it in (dragging makes it a range); the editor keeps focus.
+    if (this.editing && h.r >= 0 && h.c >= 0 && h.edge < 0 && h.redge < 0 && !h.corner && this.hooks.onPoint?.(h.r, h.c, h.r, h.c)) {
+      e.preventDefault();
+      return this.dragPoint(e, h.r, h.c);
+    }
     this.commitEdit();
     e.preventDefault();
     this.wrap.focus();
@@ -704,6 +733,23 @@ export class Grid {
   }
 
   /** Dragging a table's corner mark: the outline follows the pointer, the table takes that size on release. */
+  /** Dragging after a click put a reference into the formula being written: the reference grows into a range. */
+  dragPoint(e, r0, c0) {
+    this.dragging = true;
+    const move = (ev) => {
+      const m = this.hit(ev);
+      if (m.r < 0 || m.c < 0) return;
+      this.hooks.onPoint?.(Math.min(r0, m.r), Math.min(c0, m.c), Math.max(r0, m.r), Math.max(c0, m.c));
+    };
+    const up = () => {
+      this.dragging = false;
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
   dragTable(e, r, c) {
     const t = this.hooks.onTableGrab?.(r, c);
     if (!t) return;
@@ -902,13 +948,23 @@ export class Grid {
       else if (e.key === 'Tab') { e.preventDefault(); const at = this.commitEdit(); if (at) this.tab(at.r, at.c, e.shiftKey); }
       else if (e.key === 'Escape') { e.preventDefault(); this.cancelEdit(); }
     });
-    input.addEventListener('input', () => this.hooks.onEditing?.(input.value));
+    input.addEventListener('input', () => { this.fitEditor(); this.hooks.onEditing?.(input.value); });
+    this.fitEditor();
     // Leaving for the formula bar keeps editing; leaving anywhere else saves.
     input.addEventListener('blur', (e) => {
       if (this.keepEditor || (e.relatedTarget && e.relatedTarget.dataset && 'keepsEdit' in e.relatedTarget.dataset)) return;
       if (this.editing && this.editing.input === input) this.commitEdit();
     });
     this.hooks.onEditing?.(input.value);
+  }
+
+  /** The editor grows with its text (to the right edge of the view), so a long formula stays in view while it's typed. */
+  fitEditor() {
+    if (!this.editing) return;
+    const { c, input } = this.editing;
+    this.ctx.font = FONT;
+    const room = this.view.w - (HEAD_W + this.colX(c) - this.wrap.scrollLeft) - 4;
+    input.style.width = Math.max(this.width(c) + 1, Math.min(room, Math.ceil(this.ctx.measureText(input.value).width) + 14)) + 'px';
   }
 
   placeEditor() {
@@ -924,7 +980,7 @@ export class Grid {
 
   /** The text being typed, so the formula bar can follow it (or set it). */
   get editText() { return this.editing ? this.editing.input.value : null; }
-  set editText(v) { if (this.editing) this.editing.input.value = v; }
+  set editText(v) { if (this.editing) { this.editing.input.value = v; this.fitEditor(); } }
 
   /** Saves what's in the editor. False (editor stays open) when the formula can't be read. */
   /**
@@ -956,10 +1012,17 @@ export class Grid {
     this.hooks.onSelect?.();
   }
 
+  /** Outlines for the cells a formula names (the formula builder sets them while editing; closing the editor clears them). */
+  setMarks(marks) {
+    this.marks = marks;
+    this.draw();
+  }
+
   closeEditor() {
     if (!this.editing) return;
     const { input } = this.editing;
     this.editing = null;
+    this.marks = [];
     input.remove();
     this.wrap.focus();
     this.draw();

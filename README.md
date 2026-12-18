@@ -54,6 +54,15 @@ wires it to the workbook with undo/redo, the formula bar, the name box (type a c
 tabs and a summary of the selection. The book autosaves in the window (localStorage), so closing and reopening
 the app shows it as it was, file or no file.
 
+**Writing formulas**: the formula bar colours what's typed (functions in bold, strings, matching brackets by
+depth, and every reference in the colour of its outline on the grid, so you can see what a formula reads). Typing
+a name lists the functions it could be (↑ ↓ to choose, Tab or Enter to take one, Escape to close the list); inside
+a function the panel under the cell shows its arguments with the one you're on marked and a line about what it
+does. Click a cell (or drag over a range) where a reference fits, right after `=`, `(`, a comma or an operator,
+and it goes in. A formula with functions inside functions is laid out nested in the same panel as you type. The
+*fx* button opens a picker of every function by category with a search box; picking one starts `=NAME(` in the
+cell or puts it at the caret.
+
 **Files** (File ▾): New, Open… (Ctrl+O), the recent files, Save (Ctrl+S), Save as… (Ctrl+Shift+S), Export the
 sheet as CSV…, Close. A workbook is a `.xecell` file (JSON: every sheet's cells as typed, formats, tables,
 highlight rules, dropdown lists, widths and heights); `.csv` files open too (the separator is sniffed) and the

@@ -14,6 +14,19 @@
   --grid-text: #1d1b18;
   --grid-error: #c0392b;
   --grid-select: rgba(37, 99, 235, 0.12);
+  /* References in a formula, in the order they appear (the bar's text and the outlines on the grid). */
+  --ref0: #2563eb;
+  --ref1: #dc2626;
+  --ref2: #16a34a;
+  --ref3: #9333ea;
+  --ref4: #ea580c;
+  --ref5: #0891b2;
+  --fx-string: #15803d;
+  --fx-error: #dc2626;
+  --fx-table: #7c3aed;
+  --fx-p0: #2563eb;
+  --fx-p1: #c026d3;
+  --fx-p2: #ca8a04;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -28,6 +41,18 @@
     --grid-head: #262522;
     --grid-head-text: #a39f96;
     --grid-head-active: #2f3a4f;
+    --ref0: #7aa6ff;
+    --ref1: #f87171;
+    --ref2: #4ade80;
+    --ref3: #c084fc;
+    --ref4: #fb923c;
+    --ref5: #22d3ee;
+    --fx-string: #4ade80;
+    --fx-error: #f87171;
+    --fx-table: #c084fc;
+    --fx-p0: #7aa6ff;
+    --fx-p1: #e879f9;
+    --fx-p2: #facc15;
     --grid-text: #ece9e2;
     --grid-error: #ff7b6b;
     --grid-select: rgba(107, 156, 255, 0.16);
@@ -44,8 +69,47 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .name-box { width: 110px; }
 .name-box, .formula { height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; outline: none; }
 .name-box:focus, .formula:focus { border-color: var(--accent); }
-.fx { color: var(--muted); font-style: italic; }
+.fx { height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); font: italic 13px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer; }
+.fx:hover { background: var(--bg); border-color: var(--border); color: var(--text); }
 .formula { flex: 1; min-width: 0; }
+/* The formula bar: the input's text is transparent and a coloured copy sits behind it, pixel for pixel. */
+.formula-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+.formula-wrap .formula { position: relative; z-index: 1; background: transparent; color: transparent; caret-color: var(--text); }
+.formula-colors { position: absolute; inset: 0; margin: 0; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 26px; white-space: pre; overflow: hidden; pointer-events: none; }
+.t-fn { font-weight: 600; }
+.t-str { color: var(--fx-string); }
+.t-err, .t-bad { color: var(--fx-error); }
+.t-bad { text-decoration: underline wavy; }
+.t-op { color: var(--muted); }
+.t-table { color: var(--fx-table); }
+.t-open.p0, .t-close.p0 { color: var(--fx-p0); }
+.t-open.p1, .t-close.p1 { color: var(--fx-p1); }
+.t-open.p2, .t-close.p2 { color: var(--fx-p2); }
+.t-ref.c0 { color: var(--ref0); }
+.t-ref.c1 { color: var(--ref1); }
+.t-ref.c2 { color: var(--ref2); }
+.t-ref.c3 { color: var(--ref3); }
+.t-ref.c4 { color: var(--ref4); }
+.t-ref.c5 { color: var(--ref5); }
+.t-ref { font-weight: 600; }
+/* The panel under the bar while a formula is written. */
+.formula-panel { position: fixed; z-index: 15; box-sizing: border-box; padding: 6px 0; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); font-size: 13px; }
+.fx-row { display: flex; align-items: baseline; gap: 10px; padding: 4px 10px; cursor: pointer; }
+.fx-row:hover, .fx-row.is-active { background: var(--bg); }
+.fx-row b, .fx-sig, .fx-item b { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+.fx-about { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-help { padding: 4px 10px; }
+.fx-sig .is-current { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+.fx-structure { margin: 6px 10px 0; padding: 6px 8px; background: var(--grid-bg); border: 1px solid var(--border); border-radius: 6px; font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.5; white-space: pre; overflow: auto; max-height: 220px; }
+.fx-note { padding: 4px 10px; color: var(--muted); }
+/* The fx button's function picker. */
+.fx-picker { width: 380px; max-width: calc(100vw - 8px); }
+.fx-search { height: 28px; margin: 0 0 4px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; outline: none; }
+.fx-search:focus { border-color: var(--accent); }
+.fx-list { max-height: min(60vh, 520px); overflow-y: auto; }
+.fx-group { display: flex; flex-direction: column; gap: 2px; }
+.fx-list .fx-item { width: 100%; height: auto; min-height: 28px; padding: 3px 8px; gap: 8px; align-items: baseline; }
+.fx-list .fx-item .fx-about { flex: 1; }
 
 #grid { position: relative; min-height: 0; }
 .grid-scroll { position: absolute; inset: 0; overflow: auto; outline: none; }

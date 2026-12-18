@@ -18,7 +18,7 @@ must not reach the disk).
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
 - Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`,
-  `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `php tests/files.test.php`.
+  `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `node tests/formula.test.mjs`, `php tests/files.test.php`.
 - **Files** = `src/Files.php` (`/api/file/recent|open|save|forget` in public/index.php; POSTs need header
   `X-Xe-Cell: 1` and a loopback Host; `Handle()` routes; dialogs through `Phpxe\Desktop\Desktop` only when
   `IsDesktop()`, else open/save take a path the page already has; `Check()` = absolute, `.xecell`/`.csv` only,
@@ -29,6 +29,15 @@ must not reach the disk).
   `public/js/csv.js` (`parseCsv/toCsv/sniffSeparator`). A new file = `loadBook(data|null)` in app.js (`resetBook`:
   `book.reset()`, `formats.reset()`, tables/rules/lists cleared, grid sizes and history dropped, then `restore`).
   The `.xecell` format IS `snapshot()` (version 3): changing it means reading older versions in `restore`.
+- **Formula builder** = `public/js/formula-text.js` (pure, tested: `scan` = tolerant tokens covering every character
+  with bracket depths and `unmatched`; `callAt` = the innermost call and argument at the caret; `wordAt`/`suggest` =
+  a half-typed name; `canPointAt` = whether a clicked cell may go in at the caret; `refsIn`; `prettyFormula` = the
+  nested layout, `nested` when calls sit inside calls) + `public/js/engine/help.js` (`HELP`: every function's
+  category, argument names and one line; a test checks it against `FUNCTIONS` both ways: **a new function needs an
+  entry**) + `public/js/formula.js` (`setupFormulaHelp`: a coloured `<pre>` behind the bar's transparent text, the
+  `.formula-panel` under the edited cell (suggestions, argument help, structure), `grid.setMarks` outlines in
+  `--ref0..5`, the grid's `onPoint` hook (click/drag = a reference at the caret; `grid.dragPoint`), the fx picker).
+  The app calls `refresh()` from `showActive`, `onEditing` and the bar's input. Test: `node tests/formula.test.mjs`.
 - **Grid** (`public/js/grid.js`: canvas, selection, keys, editor, clipboard) + `public/js/app.js` (undo, formula
   bar, tabs, autosave: debounced, and on `pagehide`). Formats = `public/js/formats.js` (interned looks per
   cell, `apply` returns undo changes; a new format field = `KEYS` + drawing in `Grid.draw/drawValue` + the toolbar).
