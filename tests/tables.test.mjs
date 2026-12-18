@@ -73,6 +73,11 @@ t.totals = false; t.r2 = 4;
 eq(carryFormulas(book, { ...t, c2: 3, r2: 5 }, 5, new Set([0])), [], 'nothing above to carry');
 book.set(0, 4, 3, '=C5*2');
 eq(carryFormulas(book, { ...t, c2: 3, r2: 5 }, 5, new Set([0])), [[0, 5, 3, '=C6*2']], 'formula carried to a new row');
+book.set(0, 5, 3, '=SUBTOTAL(109,Table1[Price])');
+eq(carryFormulas(book, { ...t, c2: 3, r2: 5 }, 5, new Set([0])), [], 'a cell in use isn’t written over');
+eq(carryFormulas(book, { ...t, c2: 3, r2: 5 }, 5, new Set([0]), true), [[0, 5, 3, '=C6*2']], 'a fresh row (where the total row was) takes the formula');
+eq(carryFormulas(book, { ...t, c2: 3, r2: 5 }, 5, new Set([0, 3]), true), [], 'a typed column is left alone');
+book.set(0, 5, 3, '');
 
 // Highlight rules.
 const rules = new Rules();

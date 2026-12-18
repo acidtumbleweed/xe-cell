@@ -138,6 +138,7 @@ export function setupPanels(app) {
       check('Total row', t.totals, () => toggleTotals(t)),
       el('hr'),
       item('Clear all filters', () => change(() => { t.filters = {}; }), { disabled: !filtered }),
+      item('Resize the table…', () => app.askTableSize(t)),
       item('Remove the table (keeps the data)', () => change(() => { tables.remove(t); })),
     ], 'table-menu');
   }

@@ -25,6 +25,8 @@ must not reach the disk).
   Column widths and row heights = `grid.widths`/`grid.heights` (sheet → Map; `rowY/rowAt` add custom heights over
   the hidden-row arithmetic, so never assume row y = r × ROW_H); `grid.layoutState()` is compared in `transact`
   (`step.layout`), and drags/dialogs change sizes through `hooks.onLayout(apply)` so they're undoable.
+  pages/ changed = rebuild: `vendor/bin/phpxe build pages build --config=phpxe.json --format=php`. Browser check:
+  `php -S 127.0.0.1:8200 -t public public/index.php` + Playwright.
 - **Right-click menu** = `grid.onContextMenu` → `hooks.onMenu({ kind: cell|row|col|all, x, y })` → `contextMenu()` in
   app.js (a `popup` at the point). **Inserting/deleting rows and columns** = `shiftSheet(axis, at, n)` (app.js): a
   `shiftPlan` (`public/js/shift.js`: every cell from `at` moves, every formula on every sheet goes through
@@ -32,14 +34,19 @@ must not reach the disk).
   column; a deleted header row removes the table), `shiftRect` for rules and lists, `Formats.shift` (via
   `tx.shiftLooks`), `grid.shiftLayout`. Menu copy/paste use `grid.copy/cut/paste` (the system clipboard when the
   page may use it, else the app's own `copied`; the read waits at most 600 ms).
-  pages/ changed = rebuild: `vendor/bin/phpxe build pages build --config=phpxe.json --format=php`. Browser check:
-  `php -S 127.0.0.1:8200 -t public public/index.php` + Playwright.
 - **Every change goes through `transact(fn)`** in app.js (`tx.cells`, `tx.looks`; tables and rules are
   compared as JSON before/after): one undo step, and a thrown `UserError`/`FormulaError` puts everything back.
   `commit()` = typed/pasted cells + `autoFormat` (values.js `inputKind`) + `growTables`.
 - **Tables** = `public/js/tables.js` (plain data + plans: `sortPlan`, `hiddenRows`, `totalCells`, `carryFormulas`);
   menus in `panels.js`. Filters hide rows: `grid.setHidden(sheet, sortedRows)` (`rowY/rowAt/stepRow` skip them;
   never assume row y = r × ROW_H) and `book.rowHidden` for `SUBTOTAL`. `refilter()` runs when tables change.
+  **Growing** (app.js): `growTables` in `commit` (a row typed under a total row: the typed cells move up into
+  its place via `newRowCells` + `grid.typedMoved`, so `commitEdit` returns the new position and Tab/Enter carry
+  on from there; `hooks.onEnter` = `enterIn` skips a total row), `hooks.onTab` = `tabIn` → `addTableRow` (Tab
+  from the last data cell), `resizeTable(t, g)` (the Resize dialog `askTableSize` in the table menu, and the
+  corner mark: the look layer sets `corner` on the bottom-right cell, `grid.dragTable` → `hooks.onTableGrab/
+  onTableResize`); the header row never moves, filters/totals/sort are remapped by column, `headerFixes` names
+  new columns, `writeTotals` rewrites the total row.
 - **Table references** (`Table1[Price]`, `[@Qty]`): the parser makes `table` nodes; `book.resolveTables` turns
   them into ranges just before compiling (`[@Col]` = relative row, so a calculated column shares one template),
   from `book.tableLookup` (app.js). Formulas using them are in `book.tableFormulas`; `book.refreshTables()`

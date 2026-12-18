@@ -299,6 +299,7 @@ export class Grid {
         for (let c = c0; c <= c1; c++) {
           const f = lookAt(i, c);
           if (f.btn) this.drawButton(f.btn, xOf(c), yOf(r), this.width(c), this.height(r));
+          if (f.corner) this.drawCorner(xOf(c + 1), yEnd(r));
           if (!(f.bt || f.br || f.bb || f.bl)) continue;
           const x = Math.round(xOf(c)) + 0.5;
           const x2 = Math.round(xOf(c + 1)) + 0.5;
@@ -324,6 +325,16 @@ export class Grid {
       const v = this.book.value(this.sheet, this.sel.r, this.sel.c);
       if (v !== null && v !== '') this.drawValue(v, ax, ay, this.width(this.sel.c), af, ah);
       if (af.btn) this.drawButton(af.btn, ax, ay, this.width(this.sel.c), ah);
+      if (af.corner) this.drawCorner(xOf(this.sel.c + 1), ay + ah);
+    }
+    // A table being resized by its corner: the outline it will have.
+    if (this.tableDrag) {
+      const d = this.tableDrag;
+      ctx.strokeStyle = colors.accent;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(Math.round(xOf(d.c1)) + 1, Math.round(yOf(d.r1)) + 1, Math.round(xOf(d.c2 + 1) - xOf(d.c1)) - 1, Math.round(yEnd(d.r2) - yOf(d.r1)) - 1);
+      ctx.setLineDash([]);
     }
     // The fill handle in the corner.
     ctx.fillStyle = colors.accent;
@@ -374,6 +385,18 @@ export class Grid {
     const right = rect.left + HEAD_W + this.colX(c + 1) - this.wrap.scrollLeft;
     const top = rect.top + HEAD_H + this.rowY(r) - this.wrap.scrollTop;
     this.hooks.onCellButton?.(r, c, { left: right - BTN_W - 3, top, bottom: top + this.height(r), right });
+  }
+
+  /** The mark at a table's bottom-right corner (drag it to resize the table): a small triangle. */
+  drawCorner(right, bottom) {
+    const { ctx, colors } = this;
+    ctx.fillStyle = colors.accent;
+    ctx.beginPath();
+    ctx.moveTo(right - 1, bottom - 8);
+    ctx.lineTo(right - 1, bottom - 1);
+    ctx.lineTo(right - 8, bottom - 1);
+    ctx.closePath();
+    ctx.fill();
   }
 
   drawButton(kind, x, y, cw, rh = ROW_H) {
@@ -557,13 +580,18 @@ export class Grid {
       if (Math.abs(sy - (top + this.height(r))) < 4) redge = r;
       else if (Math.abs(sy - top) < 4 && r > 0) redge = this.stepRow(r, -1);
     }
-    return { r, c, edge, redge, x, y };
+    // A table's corner mark: the bottom-right 9 px of its last cell.
+    let corner = false;
+    if (r >= 0 && c >= 0 && this.lookAt?.(r, c)?.corner) {
+      corner = sx > this.colX(c + 1) - 9 && sy > this.rowY(r) + this.height(r) - 9;
+    }
+    return { r, c, edge, redge, corner, x, y };
   }
 
   onHover(e) {
     if (this.dragging) return;
     const h = this.hit(e);
-    this.wrap.style.cursor = h.edge >= 0 ? 'col-resize' : h.redge >= 0 ? 'row-resize' : '';
+    this.wrap.style.cursor = h.edge >= 0 ? 'col-resize' : h.redge >= 0 ? 'row-resize' : h.corner ? 'nwse-resize' : '';
   }
 
   /** The right-click menu: the click picks what it's about (a cell outside the selection selects it first). */
@@ -606,6 +634,7 @@ export class Grid {
     this.wrap.focus();
     if (h.edge >= 0) return this.dragWidth(e, h.edge);
     if (h.redge >= 0) return this.dragHeight(e, h.redge);
+    if (h.corner) return this.dragTable(e, h.r, h.c);
     // A cell's button (a table's filter arrow, a total picker).
     if (h.r >= 0 && h.c >= 0 && this.lookAt) {
       const f = this.lookAt(h.r, h.c);
@@ -669,6 +698,32 @@ export class Grid {
       if (now === was) return;
       this.setWidth(c, was);
       this.layoutChange(() => this.setWidth(c, now));
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  }
+
+  /** Dragging a table's corner mark: the outline follows the pointer, the table takes that size on release. */
+  dragTable(e, r, c) {
+    const t = this.hooks.onTableGrab?.(r, c);
+    if (!t) return;
+    this.dragging = true;
+    this.tableDrag = { r1: t.r1, c1: t.c1, r2: t.r2, c2: t.c2 };
+    const move = (ev) => {
+      const m = this.hit(ev);
+      if (m.r < 0 || m.c < 0) return;
+      this.tableDrag.r2 = Math.max(t.least, m.r);
+      this.tableDrag.c2 = Math.max(t.c1, m.c);
+      this.draw();
+    };
+    const up = () => {
+      this.dragging = false;
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      const d = this.tableDrag;
+      this.tableDrag = null;
+      this.draw();
+      if (d.r2 !== t.r2 || d.c2 !== t.c2) this.hooks.onTableResize?.(r, c, { r1: d.r1, c1: d.c1, r2: d.r2, c2: d.c2 });
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
@@ -786,17 +841,23 @@ export class Grid {
     this.select(to.r, to.c, ext);
   }
 
-  /** Tab moves right (Shift: left) and remembers where a row of typing began. */
+  /** Tab moves right (Shift: left) and remembers where a row of typing began; at a table's end it may add a row. */
   tab(r, c, back) {
+    if (!back) {
+      const to = this.hooks.onTab?.(r, c);
+      if (to) { this.tabFrom = { r: to.r, c: to.c }; this.select(to.r, to.c); return; }
+    }
     if (this.tabFrom?.r !== r) this.tabFrom = { r, c };
     this.select(r, c + (back ? -1 : 1));
     this.tabFrom = { r, c: this.tabFrom.c };
   }
 
-  /** Enter moves down (Shift: up), back to the column a run of Tabs started in. */
+  /** Enter moves down (Shift: up), back to the column a run of Tabs started in; the app may send it elsewhere (past a total row). */
   enter(r, up) {
     const c = this.tabFrom?.r === r ? this.tabFrom.c : this.sel.c;
     this.tabFrom = null;
+    const to = up ? null : this.hooks.onEnter?.(r, c);
+    if (to) { this.select(to.r, to.c); return; }
     this.select(r + (up ? -1 : 1), c);
   }
 
@@ -837,8 +898,8 @@ export class Grid {
       input.setSelectionRange(input.value.length, input.value.length);
     }
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); if (this.commitEdit()) this.enter(r, e.shiftKey); }
-      else if (e.key === 'Tab') { e.preventDefault(); if (this.commitEdit()) this.tab(r, c, e.shiftKey); }
+      if (e.key === 'Enter') { e.preventDefault(); const at = this.commitEdit(); if (at) this.enter(at.r, e.shiftKey); }
+      else if (e.key === 'Tab') { e.preventDefault(); const at = this.commitEdit(); if (at) this.tab(at.r, at.c, e.shiftKey); }
       else if (e.key === 'Escape') { e.preventDefault(); this.cancelEdit(); }
     });
     input.addEventListener('input', () => this.hooks.onEditing?.(input.value));
@@ -866,9 +927,14 @@ export class Grid {
   set editText(v) { if (this.editing) this.editing.input.value = v; }
 
   /** Saves what's in the editor. False (editor stays open) when the formula can't be read. */
+  /**
+   * Saves what's being typed. Returns false when it was refused, else where the typed cell is now: the app
+   * may have moved the row (typing under a table's total row makes a data row of it, see typedMoved).
+   */
   commitEdit() {
-    if (!this.editing) return true;
+    if (!this.editing) return { r: this.sel.r, c: this.sel.c };
     const { r, c, input } = this.editing;
+    this.moved = null;
     const error = this.hooks.onCommit?.([[this.sheet, r, c, input.value]]);
     if (error) {
       this.hooks.onStatus?.(error);
@@ -876,8 +942,14 @@ export class Grid {
       return false;
     }
     this.closeEditor();
-    return true;
+    const m = this.moved;
+    this.moved = null;
+    if (m && m.sheet === this.sheet && m.from === r) { this.select(m.to, c); return { r: m.to, c }; }
+    return { r, c };
   }
+
+  /** The app says the row being typed moved from one row to another while saving: the cursor follows it. */
+  typedMoved(sheet, from, to) { this.moved = { sheet, from, to }; }
 
   cancelEdit() {
     this.closeEditor();

@@ -77,12 +77,16 @@ date and time, plus more/fewer decimals. Typing `$12.50`, `15%`, `1,200`, `3/14/
 cell that format.
 
 **Tables** (Table ▾ or Ctrl+T; one cell selected = the block of data around it): a header row with banded
-rows in five colours. Type in the row under a table or the column beside it and the table grows; a formula
-typed into an empty table column fills the whole column, and new rows carry those formulas down. Each
+rows in five colours. Type in the row under a table (under its total row, if it has one: the total row moves
+down) or the column beside it and the table grows, taking the row's formatting with it; Tab from the last cell
+of the last row adds a row; a formula typed into an empty table column fills the whole column, and new rows
+carry those formulas down. Enter from the last row lands under the table, ready for the next one. Each
 header's ▾ sorts (formulas move with their rows) and filters by value, with a search box; filtered rows are
 hidden, their row numbers turn blue, and copying takes only what shows. The table menu renames it, changes
 its colour, switches filter buttons, banded rows and a total row (Sum, Average, Count, Min, Max… through
-`SUBTOTAL`, which counts only the rows a filter shows), clears filters, or removes the table.
+`SUBTOTAL`, which counts only the rows a filter shows), clears filters, resizes the table (type the cells it
+should cover: the header row stays, new columns get names, cells left outside stay as they are) or removes it.
+Dragging the small mark at a table's bottom-right corner resizes it with the mouse.
 
 **Highlight ▾** (conditional formatting) for the selection: greater/less than, between, equal to, text
 that contains, duplicate or unique values, top/bottom N, above/below average, blank cells, each in one of

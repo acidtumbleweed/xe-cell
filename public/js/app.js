@@ -321,8 +321,9 @@ function autoFormat(tx, entries) {
 }
 
 /**
- * Typing just under a table adds a row (its calculated columns carry their formulas down), typing just
- * right of it adds a column, and a formula typed into an empty table column fills the whole column.
+ * Typing just under a table adds a row (its calculated columns carry their formulas down; under a total
+ * row, the total row moves down and the typed row takes its place), typing just right of it adds a
+ * column, and a formula typed into an empty table column fills the whole column.
  */
 function growTables(tx, entries) {
   const typed = entries.filter((e) => e[3] !== '');
@@ -333,18 +334,31 @@ function growTables(tx, entries) {
     const extra = [];
     const oldEnd = dataEnd(t);
     const oldC2 = t.c2;
-    // Down: rows typed right under the data (not under a total row).
-    if (!t.totals) {
-      while (true) {
-        const r = t.r2 + 1;
-        let hit = false;
-        const cols = new Set();
-        for (let c = t.c1; c <= t.c2; c++) if (has(t.sheet, r, c)) { hit = true; cols.add(c); }
-        if (!hit) break;
+    const oldR2 = t.r2;
+    const totalsLook = t.totals ? rowLook(t, t.r2) : null;
+    // Down: rows typed right under the table (each row is written at once, so the next one carries its formulas).
+    while (true) {
+      const r = t.r2 + 1;
+      let hit = false;
+      const cols = new Set();
+      for (let c = t.c1; c <= t.c2; c++) if (has(t.sheet, r, c)) { hit = true; cols.add(c); }
+      if (!hit || r >= MAX_ROWS - 1) break;
+      if (!t.totals) {
         t.r2 = r;
-        extra.push(...carryFormulas(book, t, r, cols));
+        tx.cells(carryFormulas(book, t, r, cols));
+        continue;
       }
+      // The typed cells move up into the total row's place; the total row is written again one lower.
+      const data = t.r2;
+      const look = rowLook(t, r);
+      const typed = new Map();
+      for (const c of cols) typed.set(c, book.input(t.sheet, r, c));
+      t.r2 = r;
+      grid.typedMoved(t.sheet, r, data);
+      tx.cells(newRowCells(t, data, typed));
+      tx.looks(t.sheet, { r1: data, c1: t.c1, r2: data, c2: t.c2 }, (f, rr, c) => formats.styles[look[c - t.c1]]);
     }
+    if (t.totals && t.r2 !== oldR2) tx.looks(t.sheet, { r1: t.r2, c1: t.c1, r2: t.r2, c2: t.c2 }, (f, rr, c) => formats.styles[totalsLook[c - t.c1]]);
     // Right: a column typed right beside the table.
     while (true) {
       const c = t.c2 + 1;
@@ -373,8 +387,107 @@ function growTables(tx, entries) {
       }
     }
     if (extra.length) tx.cells(extra);
-    if (t.totals && t.c2 !== oldC2) writeTotals(tx, t);
+    if (t.totals && (t.c2 !== oldC2 || t.r2 !== oldR2)) writeTotals(tx, t);
   }
+}
+
+/** The format ids of a table's cells in one row (to move a row's looks with it). */
+function rowLook(t, r) {
+  const out = [];
+  for (let c = t.c1; c <= t.c2; c++) out.push(formats.idAt(t.sheet, r, c));
+  return out;
+}
+
+/**
+ * Every cell of a table's new data row at `row` (a row whose cells are being replaced, e.g. where the
+ * total row was): what was typed (`typed`: column → input), else the formula the column carries down, else empty.
+ */
+function newRowCells(t, row, typed) {
+  const carried = new Map(carryFormulas(book, t, row, new Set(typed.keys()), true).map((e) => [e[2], e[3]]));
+  const out = [];
+  for (let c = t.c1; c <= t.c2; c++) out.push([t.sheet, row, c, typed.has(c) ? typed.get(c) : carried.get(c) ?? '']);
+  return out;
+}
+
+/**
+ * Adds an empty data row at the end of a table (Tab from its last cell): calculated columns carry their
+ * formulas down, the new row takes the looks of the row above it, a total row moves down. Throws a
+ * UserError when the row under the table is in use.
+ */
+function addTableRow(tx, t) {
+  if (t.r2 + 1 >= MAX_ROWS) throw new UserError('The sheet has no more rows.');
+  for (let c = t.c1; c <= t.c2; c++) {
+    if (book.input(t.sheet, t.r2 + 1, c) !== '') throw new UserError('The row under the table is in use: move that out of the way first.');
+  }
+  const data = t.totals ? t.r2 : t.r2 + 1;
+  const above = rowLook(t, data - 1);
+  const totalsLook = t.totals ? rowLook(t, t.r2) : null;
+  t.r2++;
+  tx.cells(newRowCells(t, data, new Map()));
+  if (data - 1 > t.r1) tx.looks(t.sheet, { r1: data, c1: t.c1, r2: data, c2: t.c2 }, (f, rr, c) => formats.styles[above[c - t.c1]]);
+  if (t.totals) {
+    tx.looks(t.sheet, { r1: t.r2, c1: t.c1, r2: t.r2, c2: t.c2 }, (f, rr, c) => formats.styles[totalsLook[c - t.c1]]);
+    writeTotals(tx, t);
+  }
+}
+
+/** Enter from a table's last data row skips its total row: the row under the table is where the next row is typed. */
+function enterIn(r, c) {
+  const t = tables.at(grid.sheet, r, c);
+  return t && t.totals && r === dataEnd(t) ? { r: t.r2 + 1, c } : null;
+}
+
+/** Tab from the last cell of a table's last data row adds a row and lands on it; otherwise null (an ordinary Tab). */
+function tabIn(r, c) {
+  const t = tables.at(grid.sheet, r, c);
+  if (!t || r !== dataEnd(t) || c !== t.c2 || r <= t.r1) return null;
+  const err = transact((tx) => addTableRow(tx, t));
+  if (err) { status(err); return null; }
+  return { r: r + 1, c: t.c1 };
+}
+
+/**
+ * Gives a table new bounds (the header row stays where it is): cells outside stay as they are, new columns
+ * get header names, filters and totals keep to their columns and a total row is written at the new end.
+ */
+function resizeTable(t, g) {
+  const err = transact((tx) => {
+    if (g.r1 !== t.r1) throw new UserError(`The header row stays where it is: start the range at row ${t.r1 + 1}.`);
+    const least = t.r1 + 1 + (t.totals ? 1 : 0);
+    if (g.r2 < least) throw new UserError('A table keeps its header row and at least one data row.');
+    if (tables.overlapping(t.sheet, g).some((x) => x !== t)) throw new UserError('Tables can’t overlap another table.');
+    if (t.totals) {
+      // The total row lands on row g.r2: every cell there must be free, apart from the old total row's own.
+      for (let c = g.c1; c <= g.c2; c++) {
+        const old = g.r2 === t.r2 && c >= t.c1 && c <= t.c2;
+        if (!old && book.input(t.sheet, g.r2, c) !== '') throw new UserError(`Row ${g.r2 + 1} holds data where the total row would go: move it, or delete those rows, first.`);
+      }
+      const clear = [];
+      for (let c = t.c1; c <= t.c2; c++) clear.push([t.sheet, t.r2, c, '']);
+      tx.cells(clear);
+    }
+    const place = (k) => { const c = t.c1 + k; return c >= g.c1 && c <= g.c2 ? c - g.c1 : null; };
+    const remap = (obj) => { const out = {}; for (const [k, v] of Object.entries(obj || {})) { const to = place(Number(k)); if (to !== null) out[to] = v; } return out; };
+    t.filters = remap(t.filters);
+    t.totalFns = remap(t.totalFns);
+    if (t.sort) { const to = place(t.sort.col); t.sort = to === null ? null : { ...t.sort, col: to }; }
+    t.c1 = g.c1;
+    t.c2 = g.c2;
+    t.r2 = g.r2;
+    tx.cells(headerFixes(book, t));
+    if (t.totals) writeTotals(tx, t);
+  });
+  if (err) status(err); else status(`${t.name} is now ${a1(t.r1, t.c1)}:${a1(t.r2, t.c2)}.`);
+}
+
+/** The Resize dialog of the table menu. */
+async function askTableSize(t) {
+  const v = await dialog('Resize the table', [{ label: 'The table’s cells (headers in the first row)', value: `${a1(t.r1, t.c1)}:${a1(t.r2, t.c2)}`, help: 'Cells left outside stay as they are; new columns get header names. Drag the corner mark at the table’s bottom right to do the same with the mouse.' }], 'Resize');
+  grid.focus();
+  if (!v) return;
+  const g = parseRange(v[0].trim().replace(/\$/g, ''));
+  if (!g) { status('“' + v[0] + '” isn’t a range like A1:D10.'); return; }
+  resizeTable(t, g);
 }
 
 /** Writes a table's total row; each total takes its column's number format (a sum of prices shows as money). */
@@ -916,6 +1029,7 @@ function lookLayer(sheet) {
       if (t) {
         const tl = tables.look(t, r, c, r === grid.sel.r && c === grid.sel.c);
         if (tl) out = { ...tl, ...f };
+        if (r === t.r2 && c === t.c2) out = { ...out, corner: 1 };
       }
     }
     if (ls && r === grid.sel.r && c === grid.sel.c && lists.at(sheet, r, c)) out = { ...out, btn: 'list' };
@@ -947,6 +1061,10 @@ function start() {
     onMenu: contextMenu,
     onInsert: insertAtSelection,
     onDelete: deleteAtSelection,
+    onTab: tabIn,
+    onEnter: enterIn,
+    onTableGrab: (r, c) => { const t = tables.at(grid.sheet, r, c); return t ? { r1: t.r1, c1: t.c1, r2: t.r2, c2: t.c2, least: t.r1 + 1 + (t.totals ? 1 : 0) } : null; },
+    onTableResize: (r, c, g) => { const t = tables.at(grid.sheet, r, c); if (t) resizeTable(t, g); },
     onEditing: (text) => { $('formula').value = text; },
     onFormat: toggle,
     onFormatCells: (g, change) => formatCells(change, g),
@@ -958,7 +1076,7 @@ function start() {
 
   book.rowHidden = (s, r) => grid.hiddenOn(s, r);
   book.tableLookup = tableLookup;
-  panels = setupPanels({ book, formats, tables, rules, lists, commit, shownText, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs });
+  panels = setupPanels({ book, formats, tables, rules, lists, commit, shownText, grid, transact, status, display, UserError, writeTotals, rewriteTableRefs, askTableSize });
   setupFormatBar();
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { saved = null; }

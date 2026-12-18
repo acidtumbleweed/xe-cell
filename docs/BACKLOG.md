@@ -6,8 +6,10 @@ What's left before a release, in the order it came up. Tick items off as they sh
   columns, resize them. Today columns and rows can't be deleted or resized at all. *(Shipped: the menu, Ctrl++ /
   Ctrl+−, row heights with drag and dialogs, everything moving along with inserted/deleted rows and columns.)*
 - [ ] **File menu.** Open, save, save as, close, recent files.
-- [ ] **Growing tables.** Typing into the row directly under a table and pressing Enter adds that row to the table and
-  styles it (same for the column beside it). Table tools to resize a table by hand.
+- [x] **Growing tables.** Typing into the row directly under a table and pressing Enter adds that row to the table and
+  styles it (same for the column beside it). Table tools to resize a table by hand. *(Shipped: typing under a total
+  row too (the total row moves down and the cursor follows), Tab from the last cell adds a row, Enter from the last
+  row lands under the table, Resize the table… in the table menu, a drag handle at the table's corner.)*
 - [ ] **Formula builder.** Help writing formulas: nesting shown clearly, the formula text highlighted and formatted
   as it's typed, arguments explained.
 - [ ] **xe-agent.** Switch the assistant on and let it do everything a person can do in a sheet: read, write, build

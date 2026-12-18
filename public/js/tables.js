@@ -138,15 +138,17 @@ export function defaultTotals(book, t) {
 /**
  * The formulas a new data row takes from the row above (a "calculated column"): for each column
  * whose last row holds a formula and whose new cell is empty, the formula moved down a row.
+ * fresh = the row's cells are being cleared in the same step (a total row that moves away), so
+ * whatever is in them now doesn't count.
  */
-export function carryFormulas(book, t, newRow, typed) {
+export function carryFormulas(book, t, newRow, typed, fresh = false) {
   const out = [];
   const above = newRow - 1;
   if (above <= t.r1) return out;
   for (let c = t.c1; c <= t.c2; c++) {
     if (typed.has(c)) continue;
     const f = book.formula(t.sheet, above, c);
-    if (f && book.input(t.sheet, newRow, c) === '') {
+    if (f && (fresh || book.input(t.sheet, newRow, c) === '')) {
       try { out.push([t.sheet, newRow, c, moveFormula(f, 1, 0)]); } catch { /* left empty */ }
     }
   }
