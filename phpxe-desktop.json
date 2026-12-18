@@ -2,12 +2,14 @@
     "id": "com.acidtumbleweed.xecell",
     "name": "xe-cell",
     "version": "0.1.0",
-    "description": "A fast spreadsheet: formulas, sheets and JavaScript macros.",
+    "description": "A fast spreadsheet: formulas, tables, sheets and JavaScript macros.",
     "docroot": "public",
     "entry": "public/index.php",
     "php": {
         "version": ">=8.2",
-        "extensions": ["json"]
+        "extensions": [
+            "json"
+        ]
     },
     "window": {
         "width": 960,
@@ -19,15 +21,43 @@
     },
     "build": {
         "mode": "bundled",
-        "before": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"],
-        "exclude": ["*.md", "tests/", "pages/", "composer.lock"]
+        "before": [
+            "vendor/bin/phpxe build pages build --config=phpxe.json --format=php"
+        ],
+        "exclude": [
+            "*.md",
+            "tests/",
+            "pages/",
+            "composer.lock"
+        ]
     },
     "dev": {
-        "watch": ["pages", "components", "src", "public"],
-        "run": ["vendor/bin/phpxe build pages build --config=phpxe.json --format=php"]
+        "watch": [
+            "pages",
+            "components",
+            "src",
+            "public"
+        ],
+        "run": [
+            "vendor/bin/phpxe build pages build --config=phpxe.json --format=php"
+        ]
     },
     "install": {
         "prompt": false,
-        "categories": ["Utility"]
+        "categories": [
+            "Office",
+            "Utility"
+        ],
+        "mimeTypes": [
+            "text/csv"
+        ],
+        "types": [
+            {
+                "mime": "application/x-xecell",
+                "glob": "*.xecell",
+                "comment": "xe-cell workbook"
+            }
+        ],
+        "openUrl": "/?open={path}"
     }
 }

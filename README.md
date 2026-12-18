@@ -51,7 +51,18 @@ Tests: `node tests/engine.test.mjs`.
 
 `public/js/grid.js` draws only the visible cells on a canvas (native scroll bars, HiDPI); `public/js/app.js`
 wires it to the workbook with undo/redo, the formula bar, the name box (type a cell or range to jump), sheet
-tabs and a summary of the selection. The book autosaves in the window (localStorage) for now.
+tabs and a summary of the selection. The book autosaves in the window (localStorage), so closing and reopening
+the app shows it as it was, file or no file.
+
+**Files** (File ▾): New, Open… (Ctrl+O), the recent files, Save (Ctrl+S), Save as… (Ctrl+Shift+S), Export the
+sheet as CSV…, Close. A workbook is a `.xecell` file (JSON: every sheet's cells as typed, formats, tables,
+highlight rules, dropdown lists, widths and heights); `.csv` files open too (the separator is sniffed) and the
+sheet on show exports as CSV of what the cells show. In the desktop app the OS's own dialogs choose the files,
+the title shows the file's name with a `*` while there's something to save, and `.xecell` files open in xe-cell
+from the file manager. In a browser (`php -S`), Open takes a file from the computer and Save downloads one.
+Leaving a changed book (New, Open, Close) asks first. The PHP behind it (`src/Files.php`, `/api/file/*`) only
+touches absolute `.xecell`/`.csv` paths that came from a dialog, the recent list or the file the app was started
+with, and writes by temp file + rename.
 
 Keys: arrows, Ctrl+arrows (to the edge of data), Page Up/Down, Home/End, Tab/Enter, F2 or typing to edit,
 Esc to cancel, Delete, Ctrl+A, Ctrl+Z/Y, Ctrl+D/R (fill down/right), Ctrl+C/X/V (TSV; formulas pasted inside

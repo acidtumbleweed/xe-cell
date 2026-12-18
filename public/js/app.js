@@ -7,8 +7,9 @@ import { Lists, matchChoice } from './lists.js';
 import { Rules } from './cond.js';
 import { setupPanels, popup, closePopup, dialog, el } from './panels.js';
 import { shiftPlan, shiftRect, shiftTable } from './shift.js';
+import { setupFiles } from './files.js';
 
-const STORE = 'xe-cell-book'; // autosave until files arrive (per viewer, this window only)
+const STORE = 'xe-cell-book'; // the autosaved working copy (per viewer, this window only); files are the File menu's
 const $ = (id) => document.getElementById(id);
 
 const book = new Workbook();
@@ -17,6 +18,7 @@ const tables = new Tables();
 const rules = new Rules();
 const lists = new Lists();
 let panels;
+let files;
 const undo = [];
 const redo = [];
 let grid;
@@ -71,6 +73,33 @@ function restore(data) {
   book.refreshTables(); // formulas with Table1[…] were read before the tables were there
 }
 
+/** Empties everything (book, looks, tables, rules, lists, sizes, history) for a new or opened file. */
+function resetBook() {
+  grid.cancelEdit();
+  closePopup();
+  book.reset();
+  formats.reset();
+  tables.load(null);
+  rules.load(null);
+  lists.load(null);
+  grid.widths = new Map();
+  grid.heights = new Map();
+  grid.hidden = new Map();
+  undo.length = 0;
+  redo.length = 0;
+}
+
+/** Replaces the workbook with a saved one (null = a new, empty one) and shows its first sheet. */
+function loadBook(data) {
+  resetBook();
+  if (data?.sheets?.length) restore(data); else book.addSheet('Sheet1');
+  grid.showSheet(book.order[0]);
+  refilter();
+  renderTabs();
+  showActive();
+  scheduleSave();
+}
+
 let saveTimer = 0;
 let unsaved = false;
 function saveNow() {
@@ -83,6 +112,7 @@ function scheduleSave() {
   unsaved = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveNow, 400);
+  files?.changed();
 }
 // Closing or reloading the window saves what the timer hasn't yet.
 window.addEventListener('pagehide', saveNow);
@@ -256,6 +286,19 @@ function checkLists(entries) {
 /** A value as its cell shows it (number format included): what dropdowns list. */
 function shownText(v, sheet, r, c) {
   return formatValue(v, formats.get(sheet, r, c));
+}
+
+/** The sheet on show as rows of shown text (its used area), for a CSV export. */
+function sheetRows() {
+  const s = grid.sheet;
+  const u = book.usedArea(s);
+  const rows = [];
+  for (let r = 0; r <= u.r2; r++) {
+    const row = [];
+    for (let c = 0; c <= u.c2; c++) row.push(book.input(s, r, c) === '' ? '' : shownText(book.value(s, r, c), s, r, c));
+    rows.push(row);
+  }
+  return rows;
 }
 
 /** The tables whose header cells these entries write, with each header as it was. */
@@ -1085,6 +1128,18 @@ function start() {
   grid.draw();
   renderTabs();
   showActive();
+  files = setupFiles({
+    snapshot,
+    loadBook,
+    undoTop: () => undo[undo.length - 1] || null,
+    sheetRows,
+    sheetName: () => book.sheets[grid.sheet].name,
+    status,
+    focus: () => grid.focus(),
+    commit: () => grid.commitEdit(),
+  });
+  $('file-btn').addEventListener('click', (e) => files.menu(e.currentTarget));
+  files.init();
 
   // The formula bar edits the active cell too.
   const bar = $('formula');
@@ -1125,7 +1180,7 @@ function start() {
   $('undo').addEventListener('click', () => { stepUndo(false); grid.focus(); });
   $('redo').addEventListener('click', () => { stepUndo(true); grid.focus(); });
   grid.focus();
-  window.xeCell = { book, grid, formats, tables, rules, lists }; // handy from the developer console
+  window.xeCell = { book, grid, formats, tables, rules, lists, files }; // handy from the developer console
 }
 
 start();

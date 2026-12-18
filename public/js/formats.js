@@ -123,6 +123,13 @@ export class Formats {
     this.sheets = new Map(); // sheet → Map(cellKey → style index)
   }
 
+  /** Forgets every cell's look and every style (a new or opened file). */
+  reset() {
+    this.styles = [Object.freeze({})];
+    this.ids = new Map([['{}', 0]]);
+    this.sheets = new Map();
+  }
+
   /** The index of a look, adding it the first time. */
   intern(f) {
     const c = clean(f);

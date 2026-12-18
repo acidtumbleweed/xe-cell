@@ -5,7 +5,9 @@ What's left before a release, in the order it came up. Tick items off as they sh
 - [x] **Right-click menu.** A context menu on cells, rows and columns: copy, cut, paste, insert and delete rows and
   columns, resize them. Today columns and rows can't be deleted or resized at all. *(Shipped: the menu, Ctrl++ /
   Ctrl+−, row heights with drag and dialogs, everything moving along with inserted/deleted rows and columns.)*
-- [ ] **File menu.** Open, save, save as, close, recent files.
+- [x] **File menu.** Open, save, save as, close, recent files. *(Shipped: File ▾ with New, Open…, Recent, Save, Save as…,
+  Export the sheet as CSV…, Close; `.xecell` files (and CSV in), the OS dialogs in the desktop app, double-clicking a
+  `.xecell` file opens it, the title shows the file and a `*` for unsaved changes, leaving a changed book asks.)*
 - [x] **Growing tables.** Typing into the row directly under a table and pressing Enter adds that row to the table and
   styles it (same for the column beside it). Table tools to resize a table by hand. *(Shipped: typing under a total
   row too (the total row moves down and the cursor follows), Tab from the last cell adds a row, Enter from the last

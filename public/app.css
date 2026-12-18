@@ -67,7 +67,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .ribbon select { border-color: var(--border); background: var(--grid-bg); font-size: 13px; }
 .ribbon button:hover { background: var(--bg); border-color: var(--border); }
 .ribbon button[aria-pressed="true"] { background: var(--grid-head-active); border-color: var(--accent); }
-.ribbon .sep { width: 1px; height: 20px; margin: 0 4px; background: var(--border); }
+.ribbon .sep { width: 1px; height: 20px; margin: 0 3px; background: var(--border); }
+#fmt-style { width: 88px; }
+#fmt-number { width: 100px; }
 .swatch-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
 .swatch-btn .glyph { line-height: 1; }
 .bar-swatch { display: block; width: 16px; height: 3px; border-radius: 1px; outline: 1px solid var(--border); }
@@ -125,3 +127,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .context-menu { min-width: 220px; }
 .context-menu .item .grow { flex: 1; }
 .context-menu .item kbd { color: var(--muted); font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; }
+
+.file-menu { min-width: 260px; }
+.file-menu .recent-item { padding-right: 2px; gap: 0; }
+.file-menu .recent-item:hover { background: none; }
+.file-menu button.plain { height: 26px; padding: 0 6px; border: 0; border-radius: 5px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-menu button.plain:hover { background: var(--bg); }
+.file-menu button.plain.small { flex: none; width: 24px; padding: 0; color: var(--muted); text-align: center; }
+.dialog-text { margin: 0; color: var(--text); font-size: 13px; line-height: 1.4; }

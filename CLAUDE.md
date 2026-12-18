@@ -18,7 +18,17 @@ must not reach the disk).
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
 - Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`,
-  `node tests/shift.test.mjs`.
+  `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `php tests/files.test.php`.
+- **Files** = `src/Files.php` (`/api/file/recent|open|save|forget` in public/index.php; POSTs need header
+  `X-Xe-Cell: 1` and a loopback Host; `Handle()` routes; dialogs through `Phpxe\Desktop\Desktop` only when
+  `IsDesktop()`, else open/save take a path the page already has; `Check()` = absolute, `.xecell`/`.csv` only,
+  `WriteAtomic`; the recent list in `recent.json` in `Desktop::DataDir()` or storage/) + `public/js/files.js`
+  (`setupFiles(app)`: the File ▾ menu, Ctrl+O/S/Shift+S, dirty = `app.undoTop() !== savedTop`, the title, the
+  current file in localStorage `xe-cell-file` beside the autosaved book; `?open=<path>` at start = manifest
+  `install.openUrl`; a browser without `window.phpxe` picks files with `<input type=file>` and downloads saves) +
+  `public/js/csv.js` (`parseCsv/toCsv/sniffSeparator`). A new file = `loadBook(data|null)` in app.js (`resetBook`:
+  `book.reset()`, `formats.reset()`, tables/rules/lists cleared, grid sizes and history dropped, then `restore`).
+  The `.xecell` format IS `snapshot()` (version 3): changing it means reading older versions in `restore`.
 - **Grid** (`public/js/grid.js`: canvas, selection, keys, editor, clipboard) + `public/js/app.js` (undo, formula
   bar, tabs, autosave: debounced, and on `pagehide`). Formats = `public/js/formats.js` (interned looks per
   cell, `apply` returns undo changes; a new format field = `KEYS` + drawing in `Grid.draw/drawValue` + the toolbar).

@@ -121,6 +121,12 @@ export class Workbook {
     this.curC = 0;
   }
 
+  /** Empties the workbook (a new or opened file); what the app set (functions, rowHidden, tableLookup) stays. */
+  reset() {
+    const keep = { functions: this.functions, rowHidden: this.rowHidden, tableLookup: this.tableLookup };
+    Object.assign(this, new Workbook(), keep);
+  }
+
   // ---- Sheets ----
 
   /** Adds a sheet and returns its id. */
