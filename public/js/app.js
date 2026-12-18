@@ -1,11 +1,12 @@
 // The spreadsheet window: a workbook, the grid, the formula bar, sheet tabs, undo and autosave.
-import { Workbook, FormulaError, a1, parseRange, moveFormula, isError, toText, inputKind, renameTableRefs, sheetOfKey, rowOfKey, colOfKey } from './engine/index.js';
+import { Workbook, FormulaError, a1, colName, parseRange, moveFormula, isError, toText, inputKind, renameTableRefs, sheetOfKey, rowOfKey, colOfKey, MAX_ROWS, MAX_COLS } from './engine/index.js';
 import { Grid } from './grid.js';
 import { Formats, STYLES, SIZES, DEFAULT_SIZE, NUMBER_FORMATS, withStyle, borderChange, formatValue, decimalsOf } from './formats.js';
 import { Tables, dataEnd, carryFormulas, headerFixes, totalCells, hiddenRows } from './tables.js';
 import { Lists, matchChoice } from './lists.js';
 import { Rules } from './cond.js';
-import { setupPanels, popup, closePopup } from './panels.js';
+import { setupPanels, popup, closePopup, dialog, el } from './panels.js';
+import { shiftPlan, shiftRect, shiftTable } from './shift.js';
 
 const STORE = 'xe-cell-book'; // autosave until files arrive (per viewer, this window only)
 const $ = (id) => document.getElementById(id);
@@ -43,7 +44,8 @@ function snapshot() {
         }
       }
       const widths = grid?.widths.get(s.id);
-      return { name: s.name, cells, widths: widths ? [...widths] : [], formats: formats.list(s.id) };
+      const heights = grid?.heights.get(s.id);
+      return { name: s.name, cells, widths: widths ? [...widths] : [], heights: heights ? [...heights] : [], formats: formats.list(s.id) };
     }),
   };
 }
@@ -52,6 +54,7 @@ function restore(data) {
   for (const s of data.sheets) {
     const id = book.addSheet(s.name);
     if (s.widths?.length) grid.widths.set(id, new Map(s.widths));
+    if (s.heights?.length) grid.heights.set(id, new Map(s.heights));
   }
   const entries = [];
   data.sheets.forEach((s, id) => { for (const [r, c, input] of s.cells) entries.push([id, r, c, input]); });
@@ -103,6 +106,7 @@ function transact(fn) {
   const looks = [];
   let renamed = null; // [sheet, old name, new name]
   const sheetsBefore = book.sheetState();
+  const layoutBefore = grid.layoutState();
   const t0 = performance.now();
   let evaluated = 0;
   const tx = {
@@ -148,6 +152,8 @@ function transact(fn) {
       if ((g.r2 - g.r1 + 1) * (g.c2 - g.c1 + 1) > 500000) throw new UserError('That’s too many cells to format at once.');
       looks.push(...formats.apply(sheet, g, change));
     },
+    /** Moves a sheet's formats with inserted or deleted rows or columns. */
+    shiftLooks(sheet, axis, at, n) { looks.push(...formats.shift(sheet, axis, at, n)); },
   };
   try {
     fn(tx);
@@ -161,6 +167,7 @@ function transact(fn) {
     tables.load(tablesBefore);
     rules.load(rulesBefore);
     lists.load(listsBefore);
+    if (grid.layoutState() !== layoutBefore) grid.setLayoutState(layoutBefore);
     if (e instanceof FormulaError) return 'That formula has a problem: ' + e.message;
     if (e instanceof UserError) return e.message;
     throw e;
@@ -175,7 +182,9 @@ function transact(fn) {
   if (renamed) step.sheet = renamed;
   const sheetsAfter = book.sheetState();
   if (JSON.stringify(sheetsAfter) !== JSON.stringify(sheetsBefore)) step.sheets = [sheetsBefore, sheetsAfter];
-  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists && !step.sheet && !step.sheets) return null;
+  const layoutAfter = grid.layoutState();
+  if (layoutAfter !== layoutBefore) step.layout = [layoutBefore, layoutAfter];
+  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists && !step.sheet && !step.sheets && !step.layout) return null;
   undo.push(step);
   if (undo.length > 500) undo.shift();
   redo.length = 0;
@@ -210,6 +219,7 @@ function stepUndo(redoing) {
   if (step.lists) lists.load(step.lists[side]);
   if (step.sheets) book.setSheetState(step.sheets[side]); // before the cells: their texts name sheets
   if (step.sheet) book.renameSheet(step.sheet[0], step.sheet[redoing ? 2 : 1]); // before the cells: their texts name it
+  if (step.layout) grid.setLayoutState(step.layout[side]);
   formats.undo(step.looks, !redoing);
   if (step.cells.length) book.setMany(step.cells.map(([s, r, c, b, a]) => [s, r, c, redoing ? a : b]));
   to.push(step);
@@ -423,6 +433,147 @@ function fill(dir) {
   }
   const error = commit(entries);
   if (error) status(error);
+}
+
+// ---- Rows and columns ----
+
+/**
+ * Inserts (n > 0) or deletes (n < 0) rows (axis 'row') or columns ('col') at index `at` of the current
+ * sheet, as one undo step: cells and formulas on every sheet, formats, tables, highlight rules, dropdown
+ * lists and widths or heights all move along.
+ */
+function shiftSheet(axis, at, n) {
+  const sheet = grid.sheet;
+  const g = grid.range();
+  const err = transact((tx) => {
+    const plan = shiftPlan(book, sheet, axis, at, n);
+    if (plan.error) throw new UserError(plan.error);
+    const widened = [];
+    tables.list = tables.list.filter((t) => {
+      if (t.sheet !== sheet) return true;
+      const c1 = t.c1;
+      const c2 = t.c2;
+      if (!shiftTable(t, axis, at, n)) return false;
+      if (axis === 'col' && (t.c1 !== c1 || t.c2 !== c2)) widened.push(t);
+      return true;
+    });
+    const move = (list) => list.map((x) => (x.sheet === sheet ? shiftRect(x, axis, at, n) : x)).filter(Boolean);
+    rules.load(JSON.stringify(move(rules.list)));
+    lists.list = move(lists.list);
+    tx.cells(plan.entries);
+    tx.shiftLooks(sheet, axis, at, n);
+    grid.shiftLayout(sheet, axis, at, n);
+    // New table columns get header names; a total row is written again over its new columns.
+    for (const t of widened) {
+      tx.cells(headerFixes(book, t));
+      if (t.totals) writeTotals(tx, t);
+    }
+  });
+  if (err) { status(err); grid.focus(); return; }
+  const count = Math.max(1, n);
+  if (axis === 'row') grid.sel = { r: at, c: g.c1, r2: Math.min(MAX_ROWS - 1, at + count - 1), c2: g.c2 };
+  else grid.sel = { r: g.r1, c: at, r2: g.r2, c2: Math.min(MAX_COLS - 1, at + count - 1) };
+  grid.draw();
+  showActive();
+  grid.focus();
+  const what = axis === 'row' ? 'row' : 'column';
+  status(n > 0 ? `Inserted ${n} ${what}${n === 1 ? '' : 's'}.` : `Deleted ${-n} ${what}${n === -1 ? '' : 's'}. Ctrl+Z brings ${n === -1 ? 'it' : 'them'} back.`);
+}
+
+/** Ctrl+plus: rows above the selection, or columns to its left when whole columns are selected. */
+function insertAtSelection() {
+  const g = grid.range();
+  if (g.r1 === 0 && g.r2 === MAX_ROWS - 1) { if (g.c2 - g.c1 < MAX_COLS - 1) shiftSheet('col', g.c1, g.c2 - g.c1 + 1); return; }
+  if (g.r2 - g.r1 < MAX_ROWS - 1) shiftSheet('row', g.r1, g.r2 - g.r1 + 1);
+}
+
+/** Ctrl+minus: the selected rows, or the selected columns when whole columns are selected. */
+function deleteAtSelection() {
+  const g = grid.range();
+  if (g.r1 === 0 && g.r2 === MAX_ROWS - 1) { if (g.c2 - g.c1 < MAX_COLS - 1) shiftSheet('col', g.c1, -(g.c2 - g.c1 + 1)); return; }
+  if (g.r2 - g.r1 < MAX_ROWS - 1) shiftSheet('row', g.r1, -(g.r2 - g.r1 + 1));
+}
+
+/** The selected rows and columns cut down to what's used (a whole column's rows end at the data). */
+function sizeArea() {
+  const g = grid.range();
+  const used = book.usedArea(grid.sheet);
+  const v = grid.visible || { r1: 0, c1: 0 };
+  return { r1: g.r1, c1: g.c1, r2: Math.min(g.r2, Math.max(g.r1, used.r2, v.r1)), c2: Math.min(g.c2, Math.max(g.c1, used.c2, v.c1)) };
+}
+
+async function askWidth() {
+  const g = sizeArea();
+  const v = await dialog('Column width', [{ label: `Width in pixels (${g.c1 === g.c2 ? 'column ' + colName(g.c1) : 'columns ' + colName(g.c1) + '–' + colName(g.c2)})`, value: String(grid.width(grid.sel.c)), type: 'number' }], 'Set');
+  grid.focus();
+  if (!v) return;
+  const px = Number(v[0]);
+  if (!(px > 0)) { status('A width is a number of pixels.'); return; }
+  const err = transact(() => { for (let c = g.c1; c <= g.c2; c++) grid.setWidth(c, px); });
+  if (err) status(err);
+}
+
+async function askHeight() {
+  const g = sizeArea();
+  const v = await dialog('Row height', [{ label: `Height in pixels (${g.r1 === g.r2 ? 'row ' + (g.r1 + 1) : 'rows ' + (g.r1 + 1) + '–' + (g.r2 + 1)})`, value: String(grid.height(grid.sel.r)), type: 'number' }], 'Set');
+  grid.focus();
+  if (!v) return;
+  const px = Number(v[0]);
+  if (!(px > 0)) { status('A height is a number of pixels.'); return; }
+  const err = transact(() => { for (let r = g.r1; r <= g.r2; r++) grid.setHeight(r, px); });
+  if (err) status(err);
+}
+
+/** The right-click menu for cells, row headers, column headers and the corner. */
+function contextMenu({ kind, x, y }) {
+  const g = grid.range();
+  const rows = g.r2 - g.r1 + 1;
+  const cols = g.c2 - g.c1 + 1;
+  const allRows = rows === MAX_ROWS;
+  const allCols = cols === MAX_COLS;
+  const s = (k) => (k === 1 ? '' : 's');
+  const rowsLabel = rows === 1 ? `row ${g.r1 + 1}` : `rows ${g.r1 + 1}–${g.r2 + 1}`;
+  const colsLabel = cols === 1 ? `column ${colName(g.c1)}` : `columns ${colName(g.c1)}–${colName(g.c2)}`;
+  const it = (label, run, key = null, disabled = false) => el('button', { type: 'button', class: 'item', disabled, onclick: () => { closePopup(); run(); } }, el('span', { class: 'grow' }, label), key ? el('kbd', {}, key) : null);
+  const hr = () => el('hr');
+  const items = [
+    it('Cut', () => grid.cut(), 'Ctrl+X'),
+    it('Copy', () => grid.copy(), 'Ctrl+C'),
+    it('Paste', () => grid.paste(), 'Ctrl+V'),
+    hr(),
+  ];
+  if (kind !== 'col' && kind !== 'all' && !allRows) {
+    items.push(it(`Insert ${rows} row${s(rows)} above`, () => shiftSheet('row', g.r1, rows), kind === 'row' ? 'Ctrl++' : null));
+    items.push(it(`Insert ${rows} row${s(rows)} below`, () => shiftSheet('row', g.r2 + 1, rows)));
+  }
+  if (kind !== 'row' && kind !== 'all' && !allCols) {
+    items.push(it(`Insert ${cols} column${s(cols)} left`, () => shiftSheet('col', g.c1, cols), kind === 'col' ? 'Ctrl++' : null));
+    items.push(it(`Insert ${cols} column${s(cols)} right`, () => shiftSheet('col', g.c2 + 1, cols)));
+  }
+  if (kind !== 'col' && kind !== 'all' && !allRows) items.push(it(`Delete ${rowsLabel}`, () => shiftSheet('row', g.r1, -rows), kind === 'row' ? 'Ctrl+−' : null));
+  if (kind !== 'row' && kind !== 'all' && !allCols) items.push(it(`Delete ${colsLabel}`, () => shiftSheet('col', g.c1, -cols), kind === 'col' ? 'Ctrl+−' : null));
+  if (kind !== 'all') items.push(hr());
+  items.push(it('Clear contents', () => grid.clearSelection(), 'Delete'));
+  items.push(it('Clear formatting', () => formatCells(() => ({}))));
+  if (kind !== 'all') {
+    items.push(hr());
+    if (kind !== 'col') items.push(it('Row height…', askHeight));
+    if (kind !== 'row') {
+      items.push(it('Column width…', askWidth));
+      items.push(it(`Fit column${s(Math.min(cols, sizeArea().c2 - g.c1 + 1))} to contents`, () => {
+        const a = sizeArea();
+        const err = transact(() => { for (let c = a.c1; c <= a.c2; c++) grid.autoWidth(c); });
+        if (err) status(err);
+      }));
+    }
+  }
+  if (kind === 'cell') {
+    items.push(hr());
+    const t = tables.at(grid.sheet, grid.sel.r, grid.sel.c);
+    items.push(t ? it('Table options…', () => panels.tableMenu({ getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) })) : it('Format as table', () => panels.makeTable(), 'Ctrl+T'));
+    items.push(it('Highlight cells…', () => panels.highlightMenu({ getBoundingClientRect: () => ({ left: x, right: x, top: y, bottom: y }) })));
+  }
+  popup({ left: x, right: x, top: y, bottom: y }, items, 'context-menu');
 }
 
 // ---- Formatting ----
@@ -792,7 +943,10 @@ function start() {
     onStatus: status,
     onUndo: (back) => stepUndo(back),
     onFill: fill,
-    onLayout: scheduleSave,
+    onLayout: (apply) => { const err = transact(() => apply()); if (err) status(err); },
+    onMenu: contextMenu,
+    onInsert: insertAtSelection,
+    onDelete: deleteAtSelection,
     onEditing: (text) => { $('formula').value = text; },
     onFormat: toggle,
     onFormatCells: (g, change) => formatCells(change, g),

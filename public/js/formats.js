@@ -1,7 +1,7 @@
 // Cell formatting: bold, italic, underline, strike, size, colours, alignment and borders. Formats are
 // interned: every distinct look is stored once in `styles` and a cell holds only its index, so a column
 // of a thousand bold cells costs a thousand small numbers, not a thousand objects.
-import { MAX_COLS, toText, isError } from './engine/index.js';
+import { MAX_ROWS, MAX_COLS, toText, isError } from './engine/index.js';
 
 /**
  * A format: { b, i, u, s (strike), size, color, fill, align ('left'|'center'|'right'),
@@ -165,6 +165,33 @@ export class Formats {
         if (after !== before) { this.setId(s, r, c, after); out.push([s, r, c, before, after]); }
       }
     }
+    return out;
+  }
+
+  /**
+   * Moves a sheet's formats with inserted (n > 0) or deleted (n < 0) rows (axis 'row') or columns ('col')
+   * at index `at`: formats of deleted cells go, the rest follow their cells. Returns the changes like apply().
+   */
+  shift(s, axis, at, n) {
+    const m = this.sheets.get(s);
+    if (!m || !m.size || !n) return [];
+    const rows = axis === 'row';
+    const max = rows ? MAX_ROWS : MAX_COLS;
+    const next = new Map();
+    for (const [k, id] of m) {
+      const r = Math.floor(k / MAX_COLS);
+      const c = k % MAX_COLS;
+      const x = rows ? r : c;
+      if (x < at) { next.set(k, id); continue; }
+      if (n < 0 && x < at - n) continue; // deleted
+      const y = x + n;
+      if (y >= max) continue;
+      next.set(rows ? cellKey(y, c) : cellKey(r, y), id);
+    }
+    const out = [];
+    for (const [k, id] of m) if ((next.get(k) || 0) !== id) out.push([s, Math.floor(k / MAX_COLS), k % MAX_COLS, id, next.get(k) || 0]);
+    for (const [k, id] of next) if (!m.has(k)) out.push([s, Math.floor(k / MAX_COLS), k % MAX_COLS, 0, id]);
+    this.sheets.set(s, next);
     return out;
   }
 

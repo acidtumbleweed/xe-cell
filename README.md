@@ -55,7 +55,16 @@ tabs and a summary of the selection. The book autosaves in the window (localStor
 
 Keys: arrows, Ctrl+arrows (to the edge of data), Page Up/Down, Home/End, Tab/Enter, F2 or typing to edit,
 Esc to cancel, Delete, Ctrl+A, Ctrl+Z/Y, Ctrl+D/R (fill down/right), Ctrl+C/X/V (TSV; formulas pasted inside
-the app move their references). Drag a column edge to resize, double-click it to fit.
+the app move their references), Ctrl++ / Ctrl+− (insert / delete the selected rows, or columns when whole
+columns are selected). Drag a column or row edge to resize it, double-click the edge to fit.
+
+**Right-click** a cell, a row number or a column letter for the menu: cut, copy, paste; insert rows above or
+below and columns left or right (as many as are selected); delete the selected rows or columns; clear contents
+or formatting; row height, column width, fit columns to their contents; format as a table, highlight cells.
+Inserting and deleting moves everything along: formulas on every sheet follow the cells they point at (a
+reference to a deleted cell becomes `#REF!`, a range over deleted rows shrinks, `A:A` stays `A:A`), formats,
+tables (rows inserted inside a table join it; deleting its header row leaves the data as plain cells), highlight
+rules, dropdown lists and widths and heights. One Ctrl+Z puts it all back.
 
 Formatting (the toolbar above the formula bar): cell styles (Title, Headings, Total, Good, Bad, Neutral,
 Note, Input), text size, bold/italic/underline/strike (Ctrl+B/I/U/5), text and fill colours, borders (all,

@@ -283,6 +283,63 @@ export function dropSheetRefs(text, name) {
   return changed ? '=' + unparse(tree) : text;
 }
 
+/**
+ * Formula text after `n` rows (axis 'row') or columns (axis 'col') were inserted (n > 0) or deleted
+ * (n < 0) at index `at` of sheet `target`, as seen from a formula on sheet `home` (both names): references
+ * to that sheet move with their cells, a reference into the deleted rows or columns becomes #REF! and a range
+ * over them shrinks. Whole-column (A:A) and whole-row (3:5) ranges keep their width.
+ */
+export function shiftRefs(text, home, target, axis, at, n) {
+  if (typeof text !== 'string' || text[0] !== '=' || !n) return text;
+  const key = String(target).toUpperCase();
+  const own = String(home).toUpperCase() === key;
+  const hits = (s) => (s === null || s === undefined ? own : s.toUpperCase() === key);
+  const rows = axis === 'row';
+  const max = rows ? MAX_ROWS : MAX_COLS;
+  let changed = false;
+  // One coordinate afterwards: null = its cell is gone (deleted, or pushed off the sheet).
+  const one = (x) => {
+    if (x < at) return x;
+    if (n > 0) return x + n < max ? x + n : null;
+    return x < at - n ? null : x + n;
+  };
+  // A span afterwards: null = all of it was deleted.
+  const span = (lo, hi) => {
+    if (hi < at) return [lo, hi];
+    if (n > 0) return lo >= at && lo + n >= max ? null : [lo < at ? lo : lo + n, Math.min(max - 1, hi + n)];
+    const end = at - n; // the first index after the deleted band
+    if (lo >= at && hi < end) return null;
+    return [lo < at ? lo : lo < end ? at : lo + n, hi < at ? hi : hi < end ? at - 1 : hi + n];
+  };
+  const REF = { t: 'err', v: errorOf('#REF!') };
+  const walk = (node) => {
+    let nd = node;
+    if (nd.t === 'ref' && hits(nd.sheet)) {
+      const was = rows ? nd.r : nd.c;
+      const x = one(was);
+      if (x === null) { changed = true; return REF; }
+      if (x !== was) { changed = true; nd = rows ? { ...nd, r: x } : { ...nd, c: x }; }
+      return nd;
+    }
+    if (nd.t === 'range' && hits(nd.sheet)) {
+      const whole = rows ? nd.r1 === 0 && nd.r2 === MAX_ROWS - 1 : nd.c1 === 0 && nd.c2 === MAX_COLS - 1;
+      if (whole) return nd;
+      const lo = rows ? nd.r1 : nd.c1;
+      const hi = rows ? nd.r2 : nd.c2;
+      const s = span(lo, hi);
+      if (s === null) { changed = true; return REF; }
+      if (s[0] !== lo || s[1] !== hi) { changed = true; nd = rows ? { ...nd, r1: s[0], r2: s[1] } : { ...nd, c1: s[0], c2: s[1] }; }
+      return nd;
+    }
+    if (nd.a) nd = { ...nd, a: walk(nd.a) };
+    if (nd.b) nd = { ...nd, b: walk(nd.b) };
+    if (nd.args) nd = { ...nd, args: nd.args.map(walk) };
+    return nd;
+  };
+  const tree = walk(parse(text.slice(1)));
+  return changed ? '=' + unparse(tree) : text;
+}
+
 // Binding powers, lowest first. Excel: comparison < & < + - < * / < ^ < unary minus < %.
 const BINARY = { '=': 10, '<>': 10, '<': 10, '>': 10, '<=': 10, '>=': 10, '&': 20, '+': 30, '-': 30, '*': 40, '/': 40, '^': 50 };
 const UNARY = 60;

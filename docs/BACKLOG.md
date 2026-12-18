@@ -2,8 +2,9 @@
 
 What's left before a release, in the order it came up. Tick items off as they ship.
 
-- [ ] **Right-click menu.** A context menu on cells, rows and columns: copy, cut, paste, insert and delete rows and
-  columns, resize them. Today columns and rows can't be deleted or resized at all.
+- [x] **Right-click menu.** A context menu on cells, rows and columns: copy, cut, paste, insert and delete rows and
+  columns, resize them. Today columns and rows can't be deleted or resized at all. *(Shipped: the menu, Ctrl++ /
+  Ctrl+−, row heights with drag and dialogs, everything moving along with inserted/deleted rows and columns.)*
 - [ ] **File menu.** Open, save, save as, close, recent files.
 - [ ] **Growing tables.** Typing into the row directly under a table and pressing Enter adds that row to the table and
   styles it (same for the column beside it). Table tools to resize a table by hand.

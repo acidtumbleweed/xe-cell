@@ -17,10 +17,21 @@ must not reach the disk).
   Rerun `node benchmarks/engine.mjs` after changing the engine and update README's numbers.
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
-- Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`.
+- Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`,
+  `node tests/shift.test.mjs`.
 - **Grid** (`public/js/grid.js`: canvas, selection, keys, editor, clipboard) + `public/js/app.js` (undo, formula
   bar, tabs, autosave: debounced, and on `pagehide`). Formats = `public/js/formats.js` (interned looks per
   cell, `apply` returns undo changes; a new format field = `KEYS` + drawing in `Grid.draw/drawValue` + the toolbar).
+  Column widths and row heights = `grid.widths`/`grid.heights` (sheet → Map; `rowY/rowAt` add custom heights over
+  the hidden-row arithmetic, so never assume row y = r × ROW_H); `grid.layoutState()` is compared in `transact`
+  (`step.layout`), and drags/dialogs change sizes through `hooks.onLayout(apply)` so they're undoable.
+- **Right-click menu** = `grid.onContextMenu` → `hooks.onMenu({ kind: cell|row|col|all, x, y })` → `contextMenu()` in
+  app.js (a `popup` at the point). **Inserting/deleting rows and columns** = `shiftSheet(axis, at, n)` (app.js): a
+  `shiftPlan` (`public/js/shift.js`: every cell from `at` moves, every formula on every sheet goes through
+  `shiftRefs` in parser.js, deleted → `#REF!`), `shiftTable` (filters/totals/sort keyed by column stay with their
+  column; a deleted header row removes the table), `shiftRect` for rules and lists, `Formats.shift` (via
+  `tx.shiftLooks`), `grid.shiftLayout`. Menu copy/paste use `grid.copy/cut/paste` (the system clipboard when the
+  page may use it, else the app's own `copied`; the read waits at most 600 ms).
   pages/ changed = rebuild: `vendor/bin/phpxe build pages build --config=phpxe.json --format=php`. Browser check:
   `php -S 127.0.0.1:8200 -t public public/index.php` + Playwright.
 - **Every change goes through `transact(fn)`** in app.js (`tx.cells`, `tx.looks`; tables and rules are

@@ -122,3 +122,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .tab.drop-before { box-shadow: inset 2px 0 0 var(--accent); }
 .tab.drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 .tab-menu { min-width: 180px; }
+.context-menu { min-width: 220px; }
+.context-menu .item .grow { flex: 1; }
+.context-menu .item kbd { color: var(--muted); font: 11px system-ui, -apple-system, "Segoe UI", sans-serif; }
