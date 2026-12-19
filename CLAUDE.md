@@ -28,6 +28,8 @@ must not reach the disk).
   `phar://`, so never `glob()`/`realpath()` the code). phpxe releases arrive as pull requests from `.github/workflows/
   phpxe-update.yml`, merged when `composer test` passes. Listed on xe-market (`market/apps.json`); screenshots in
   `docs/screenshots/` (1200×760 at 2×, Playwright against the dev server with `/api/assistant` stubbed).
+  The icon's source is `icon.svg` (a sheet: light cells, the header row and the active cell with its fill handle in green, on
+  the family's dark rounded square); `icon.png` (512) is that SVG rendered (Chromium via Playwright, or any SVG renderer).
 - **Files** = `src/Files.php` (`/api/file/recent|open|save|forget` in public/index.php; POSTs need header
   `X-Xe-Cell: 1` and a loopback Host; `Handle()` routes; dialogs through `Phpxe\Desktop\Desktop` only when
   `IsDesktop()`, else open/save take a path the page already has; `Check()` = absolute, `.cells`/`.csv` only (`OLDER`:
