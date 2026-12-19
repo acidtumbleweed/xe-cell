@@ -15,7 +15,8 @@ eq(f.get(0, 50, 5), { b: 1 }, 'a cell reads its look');
 eq(f.get(0, 100, 0), {}, 'outside is plain');
 eq(f.sheet(1), null, 'a sheet with no formats');
 
-eq(clean({ b: 0, size: 13, color: '', align: 'middle', i: 1 }), { i: 1 }, 'clean drops defaults and nonsense');
+eq(clean({ b: 0, size: 0, color: '', align: 'middle', i: 1 }), { i: 1 }, 'clean drops defaults and nonsense');
+eq(clean({ size: 13 }), { size: 13 }, 'a size is kept even at 13: the theme may set another default');
 eq(withStyle({ b: 1, bt: '#000', fill: '#fff' }, 'good'), { bt: '#000', color: '#1e6b34', fill: '#d4efdc' }, 'a style keeps borders');
 
 const g = { r1: 1, c1: 1, r2: 2, c2: 2 };

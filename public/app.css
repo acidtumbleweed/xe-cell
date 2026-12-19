@@ -1,5 +1,8 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  /* The theme (theme.js) sets these on <html> for the book's palette; these are the Paper palette, for before it loads. */
+  --cell-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --cell-size: 13px;
   --bg: #f6f4ef;
   --panel: #fbfaf7;
   --text: #1d1b18;
@@ -28,35 +31,34 @@
   --fx-p1: #c026d3;
   --fx-p2: #ca8a04;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1a18;
-    --panel: #22211e;
-    --text: #ece9e2;
-    --muted: #a39f96;
-    --border: #3a3833;
-    --accent: #6b9cff;
-    --grid-bg: #1e1d1b;
-    --grid-line: #34322e;
-    --grid-head: #262522;
-    --grid-head-text: #a39f96;
-    --grid-head-active: #2f3a4f;
-    --ref0: #7aa6ff;
-    --ref1: #f87171;
-    --ref2: #4ade80;
-    --ref3: #c084fc;
-    --ref4: #fb923c;
-    --ref5: #22d3ee;
-    --fx-string: #4ade80;
-    --fx-error: #f87171;
-    --fx-table: #c084fc;
-    --fx-p0: #7aa6ff;
-    --fx-p1: #e879f9;
-    --fx-p2: #facc15;
-    --grid-text: #ece9e2;
-    --grid-error: #ff7b6b;
-    --grid-select: rgba(107, 156, 255, 0.16);
-  }
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #1b1a18;
+  --panel: #22211e;
+  --text: #ece9e2;
+  --muted: #a39f96;
+  --border: #3a3833;
+  --accent: #6b9cff;
+  --grid-bg: #1e1d1b;
+  --grid-line: #34322e;
+  --grid-head: #262522;
+  --grid-head-text: #a39f96;
+  --grid-head-active: #2f3a4f;
+  --ref0: #7aa6ff;
+  --ref1: #f87171;
+  --ref2: #4ade80;
+  --ref3: #c084fc;
+  --ref4: #fb923c;
+  --ref5: #22d3ee;
+  --fx-string: #4ade80;
+  --fx-error: #f87171;
+  --fx-table: #c084fc;
+  --fx-p0: #7aa6ff;
+  --fx-p1: #e879f9;
+  --fx-p2: #facc15;
+  --grid-text: #ece9e2;
+  --grid-error: #ff7b6b;
+  --grid-select: rgba(107, 156, 255, 0.16);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
@@ -146,7 +148,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .grid-scroll { position: absolute; inset: 0; overflow: auto; outline: none; }
 .grid-canvas { position: sticky; top: 0; left: 0; display: block; }
 .grid-spacer { position: absolute; top: 0; left: 0; pointer-events: none; }
-.grid-editor { position: absolute; z-index: 2; padding: 0 3px; border: 2px solid var(--accent); background: var(--grid-bg); color: var(--grid-text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; outline: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+.grid-editor { position: absolute; z-index: 2; padding: 0 3px; border: 2px solid var(--accent); background: var(--grid-bg); color: var(--grid-text); font: var(--cell-size) var(--cell-font); outline: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
 
 .foot { display: flex; align-items: center; gap: 12px; padding: 0 8px; height: 32px; background: var(--panel); border-top: 1px solid var(--border); }
 .tabs { display: flex; gap: 2px; overflow-x: auto; }
@@ -230,3 +232,22 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .file-menu button.plain:hover { background: var(--bg); }
 .file-menu button.plain.small { flex: none; width: 24px; padding: 0; color: var(--muted); text-align: center; }
 .dialog-text { margin: 0; color: var(--text); font-size: 13px; line-height: 1.4; }
+
+/* The Theme panel: presets as small sample sheets, then the choices. */
+.theme-menu { width: 320px; }
+.theme-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px 8px; }
+.theme-preset { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--p-bg); color: var(--p-text); font-size: 11px; cursor: pointer; }
+.theme-preset:hover { border-color: var(--accent); }
+.theme-preset.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.theme-sample { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1px; height: 26px; padding: 1px; background: var(--p-line); border-radius: 3px; overflow: hidden; }
+.theme-sample i, .theme-sample b { display: block; background: #fff; }
+.theme-sample i:nth-child(-n+3) { background: var(--p-head); }
+.theme-sample b { background: var(--p-accent); opacity: 0.6; }
+:root[data-scheme="dark"] .theme-sample i:nth-child(n+4) { background: #2a2a2a; }
+.theme-name { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.theme-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 8px; }
+.theme-row > span { color: var(--muted); }
+.theme-pick { height: 28px; min-width: 150px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; }
+.theme-pick:focus { border-color: var(--accent); outline: none; }
+.palette-swatches { grid-template-columns: repeat(8, 26px); }
+.palette-swatches .sw { width: 26px; height: 26px; border-radius: 50%; }

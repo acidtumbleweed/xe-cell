@@ -3,17 +3,13 @@
 // editing in place and column widths live here; the values come from the engine's Workbook.
 import { colName, toText, isError, moveFormula, MAX_ROWS, MAX_COLS } from './engine/index.js';
 import { Formats, formatValue } from './formats.js';
+import { DEFAULT_THEME, metrics } from './theme.js';
 
-const ROW_H = 24;
-const HEAD_W = 52; // row numbers
-const HEAD_H = 24; // column letters
-const COL_W = 100;
 const MIN_COL_W = 24;
 const MIN_ROW_H = 16;
 const MAX_SIZE = 2000; // a width or height someone types
 const BTN_W = 16; // the filter / total button in a cell
 const NONE = [];
-const FONT = '13px system-ui, -apple-system, "Segoe UI", sans-serif';
 
 /** Theme colours from CSS variables, read again when the colour scheme changes. */
 function palette(el) {
@@ -49,6 +45,8 @@ export class Grid {
     this.sel = { r: 0, c: 0, r2: 0, c2: 0 }; // active cell (r, c) and the other corner (r2, c2)
     this.editing = null; // { r, c, input }
     this.marks = []; // cells a formula being written names: { sheet, r1, c1, r2, c2, color }
+    this.host = host;
+    this.setTheme(metrics(DEFAULT_THEME), false);
 
     host.classList.add('grid');
     host.innerHTML = '';
@@ -78,16 +76,34 @@ export class Grid {
     this.resize();
   }
 
+  /**
+   * Takes the theme's measurements (theme.js `metrics`): the cells' font and default size, the default row height,
+   * header sizes and column width; the colours are read again from the page's variables. Custom widths and heights
+   * stay as they are (pixels).
+   */
+  setTheme(m, redraw = true) {
+    this.rowH = m.rowH;
+    this.headH = m.headH;
+    this.headW = m.headW;
+    this.colW = m.colW;
+    this.font = m.font;
+    this.base = { size: m.size, family: m.family }; // what a cell without a size of its own draws with
+    if (!redraw) return;
+    this.colors = palette(this.host);
+    this.fitEditor();
+    this.draw();
+  }
+
   // ---- Geometry ----
 
   width(c) {
     const w = this.widths.get(this.sheet);
-    return (w && w.get(c)) || COL_W;
+    return (w && w.get(c)) || this.colW;
   }
 
   height(r) {
     const h = this.heights.get(this.sheet);
-    return (h && h.get(r)) || ROW_H;
+    return (h && h.get(r)) || this.rowH;
   }
 
   /** The rows of this sheet with a height of their own, in order (few: people set them by hand). */
@@ -133,30 +149,30 @@ export class Grid {
 
   /** Left edge of a column (sheet coordinates, after the row header). Custom widths are few, so this sums them. */
   colX(c) {
-    let x = c * COL_W;
+    let x = c * this.colW;
     const w = this.widths.get(this.sheet);
-    if (w) for (const [k, v] of w) if (k < c) x += v - COL_W;
+    if (w) for (const [k, v] of w) if (k < c) x += v - this.colW;
     return x;
   }
 
   /** The column at a sheet x (after the header). */
   colAt(x) {
     const w = this.widths.get(this.sheet);
-    if (!w || !w.size) return Math.max(0, Math.floor(x / COL_W));
+    if (!w || !w.size) return Math.max(0, Math.floor(x / this.colW));
     let c = 0;
     let left = 0;
     // Jump over runs of default width, stepping only through the custom ones.
     const custom = [...w.keys()].sort((a, b) => a - b);
     for (const k of custom) {
-      const runEnd = left + (k - c) * COL_W;
-      if (x < runEnd) return c + Math.floor((x - left) / COL_W);
+      const runEnd = left + (k - c) * this.colW;
+      if (x < runEnd) return c + Math.floor((x - left) / this.colW);
       left = runEnd;
       c = k;
       if (x < left + this.width(k)) return k;
       left += this.width(k);
       c = k + 1;
     }
-    return c + Math.floor((x - left) / COL_W);
+    return c + Math.floor((x - left) / this.colW);
   }
 
   resize() {
@@ -180,31 +196,31 @@ export class Grid {
     const { ctx, colors } = this;
     const { w, h } = this.view;
     const { rows, cols } = this.extent();
-    this.spacer.style.width = HEAD_W + this.colX(cols) + 'px';
-    this.spacer.style.height = HEAD_H + this.rowY(rows) + 'px';
+    this.spacer.style.width = this.headW + this.colX(cols) + 'px';
+    this.spacer.style.height = this.headH + this.rowY(rows) + 'px';
     const sx = this.wrap.scrollLeft;
     const sy = this.wrap.scrollTop;
     // The rows in view, skipping the ones a filter hides.
     const list = [];
-    for (let r = this.rowAt(sy), y = this.rowY(r); r < rows && y < sy + h - HEAD_H; r++) {
+    for (let r = this.rowAt(sy), y = this.rowY(r); r < rows && y < sy + h - this.headH; r++) {
       if (this.isHidden(r)) continue;
       list.push(r);
       y += this.height(r);
     }
     const c0 = this.colAt(sx);
     let c1 = c0;
-    while (c1 < cols - 1 && this.colX(c1 + 1) < sx + w - HEAD_W) c1++;
+    while (c1 < cols - 1 && this.colX(c1 + 1) < sx + w - this.headW) c1++;
     const r0 = list[0] ?? 0;
     const r1 = list[list.length - 1] ?? 0;
     this.visible = { r0, r1, c0, c1 };
 
     ctx.fillStyle = colors.bg;
     ctx.fillRect(0, 0, w, h);
-    ctx.font = FONT;
+    ctx.font = this.font;
     ctx.textBaseline = 'middle';
 
-    const xOf = (c) => HEAD_W + this.colX(c) - sx;
-    const yOf = (r) => HEAD_H + this.rowY(r) - sy;
+    const xOf = (c) => this.headW + this.colX(c) - sx;
+    const yOf = (r) => this.headH + this.rowY(r) - sy;
     const yEnd = (r) => yOf(r) + (this.isHidden(r) ? 0 : this.height(r));
     const sel = this.range();
 
@@ -276,15 +292,15 @@ export class Grid {
     ctx.beginPath();
     for (let c = c0; c <= c1 + 1; c++) {
       const x = Math.round(xOf(c)) + 0.5;
-      ctx.moveTo(x, HEAD_H);
+      ctx.moveTo(x, this.headH);
       ctx.lineTo(x, h);
     }
     for (const r of list) {
       const y = Math.round(yOf(r)) + 0.5;
-      ctx.moveTo(HEAD_W, y);
+      ctx.moveTo(this.headW, y);
       ctx.lineTo(w, y);
     }
-    if (list.length) { const y = Math.round(yEnd(r1)) + 0.5; ctx.moveTo(HEAD_W, y); ctx.lineTo(w, y); }
+    if (list.length) { const y = Math.round(yEnd(r1)) + 0.5; ctx.moveTo(this.headW, y); ctx.lineTo(w, y); }
     ctx.stroke();
 
     // Cell borders over the grid lines, then header buttons (filters, total pickers).
@@ -365,37 +381,37 @@ export class Grid {
     ctx.fillRect(Math.round(fx + fw) - 3, Math.round(fy + fh) - 3, 6, 6);
 
     // Headers on top (they stay put while the cells scroll).
-    ctx.font = FONT;
+    ctx.font = this.font;
     ctx.fillStyle = colors.head;
-    ctx.fillRect(0, 0, w, HEAD_H);
-    ctx.fillRect(0, 0, HEAD_W, h);
+    ctx.fillRect(0, 0, w, this.headH);
+    ctx.fillRect(0, 0, this.headW, h);
     ctx.fillStyle = colors.headActive;
-    ctx.fillRect(Math.max(HEAD_W, fx), 0, Math.min(fw, w), HEAD_H);
-    ctx.fillRect(0, Math.max(HEAD_H, fy), HEAD_W, Math.min(fh, h));
+    ctx.fillRect(Math.max(this.headW, fx), 0, Math.min(fw, w), this.headH);
+    ctx.fillRect(0, Math.max(this.headH, fy), this.headW, Math.min(fh, h));
     ctx.textAlign = 'center';
     ctx.fillStyle = colors.headText;
-    for (let c = c0; c <= c1; c++) ctx.fillText(colName(c), xOf(c) + this.width(c) / 2, HEAD_H / 2);
+    for (let c = c0; c <= c1; c++) ctx.fillText(colName(c), xOf(c) + this.width(c) / 2, this.headH / 2);
     // Row numbers next to filtered-out rows turn blue, as a hint that some are hidden.
     for (const r of list) {
       ctx.fillStyle = (r > 0 && this.isHidden(r - 1)) || this.isHidden(r + 1) ? colors.accent : colors.headText;
-      ctx.fillText(String(r + 1), HEAD_W / 2, yOf(r) + this.height(r) / 2);
+      ctx.fillText(String(r + 1), this.headW / 2, yOf(r) + this.height(r) / 2);
     }
     ctx.strokeStyle = colors.line;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let c = c0; c <= c1 + 1; c++) {
       const x = Math.round(xOf(c)) + 0.5;
-      if (x > HEAD_W) { ctx.moveTo(x, 0); ctx.lineTo(x, HEAD_H); }
+      if (x > this.headW) { ctx.moveTo(x, 0); ctx.lineTo(x, this.headH); }
     }
     for (const r of list) {
       const y = Math.round(yOf(r)) + 0.5;
-      if (y > HEAD_H) { ctx.moveTo(0, y); ctx.lineTo(HEAD_W, y); }
+      if (y > this.headH) { ctx.moveTo(0, y); ctx.lineTo(this.headW, y); }
     }
-    ctx.moveTo(0, HEAD_H + 0.5); ctx.lineTo(w, HEAD_H + 0.5);
-    ctx.moveTo(HEAD_W + 0.5, 0); ctx.lineTo(HEAD_W + 0.5, h);
+    ctx.moveTo(0, this.headH + 0.5); ctx.lineTo(w, this.headH + 0.5);
+    ctx.moveTo(this.headW + 0.5, 0); ctx.lineTo(this.headW + 0.5, h);
     ctx.stroke();
     ctx.fillStyle = colors.head;
-    ctx.fillRect(0, 0, HEAD_W, HEAD_H);
+    ctx.fillRect(0, 0, this.headW, this.headH);
     this.placeEditor();
   }
 
@@ -406,8 +422,8 @@ export class Grid {
     if (!this.lookAt?.(r, c)?.btn) return;
     this.scrollTo(r, c);
     const rect = this.wrap.getBoundingClientRect();
-    const right = rect.left + HEAD_W + this.colX(c + 1) - this.wrap.scrollLeft;
-    const top = rect.top + HEAD_H + this.rowY(r) - this.wrap.scrollTop;
+    const right = rect.left + this.headW + this.colX(c + 1) - this.wrap.scrollLeft;
+    const top = rect.top + this.headH + this.rowY(r) - this.wrap.scrollTop;
     this.hooks.onCellButton?.(r, c, { left: right - BTN_W - 3, top, bottom: top + this.height(r), right });
   }
 
@@ -423,7 +439,7 @@ export class Grid {
     ctx.fill();
   }
 
-  drawButton(kind, x, y, cw, rh = ROW_H) {
+  drawButton(kind, x, y, cw, rh = this.rowH) {
     const { ctx, colors } = this;
     const bx = x + cw - BTN_W - 2;
     ctx.fillStyle = colors.bg;
@@ -432,21 +448,21 @@ export class Grid {
     ctx.fillRect(bx, y + 3, BTN_W, rh - 6);
     ctx.strokeRect(Math.round(bx) + 0.5, Math.round(y + 3) + 0.5, BTN_W - 1, rh - 7);
     ctx.fillStyle = kind === 'menu' ? colors.headText : colors.accent;
-    ctx.font = FONT;
+    ctx.font = this.font;
     ctx.textAlign = 'center';
     const glyph = { menu: '▾', filter: '⧩', asc: '↑', desc: '↓' }[kind] || '▾';
     ctx.fillText(glyph, bx + BTN_W / 2, y + rh / 2 + 1);
   }
 
   // One value in its cell: numbers to the right, text to the left, TRUE/FALSE and errors centred.
-  drawValue(v, x, y, cw, f = this.formats.styles[0], rh = ROW_H) {
+  drawValue(v, x, y, cw, f = this.formats.styles[0], rh = this.rowH) {
     const { ctx, colors } = this;
     const s = f.nf || f.dp !== undefined ? formatValue(v, f) : isError(v) ? v.code : toText(v);
     let align = 'left';
     if (typeof v === 'number') align = 'right';
     else if (typeof v === 'boolean' || isError(v)) align = 'center';
     if (f.align) align = f.align;
-    ctx.font = f === this.formats.styles[0] ? FONT : Formats.font(f);
+    ctx.font = f === this.formats.styles[0] ? this.font : Formats.font(f, this.base);
     ctx.fillStyle = isError(v) ? colors.error : f.color || colors.text;
     const room = cw - (f.btn ? BTN_W + 4 : 0);
     ctx.save();
@@ -463,7 +479,7 @@ export class Grid {
     if (f.u || f.s) {
       const tw = ctx.measureText(text).width;
       const left = align === 'left' ? tx : align === 'right' ? tx - tw : tx - tw / 2;
-      const size = f.size || 13;
+      const size = f.size || this.base.size;
       ctx.fillRect(left, Math.round(f.s ? mid + 1 : mid + size / 2 + 1), tw, Math.max(1, Math.round(size / 13)));
       if (f.u && f.s) ctx.fillRect(left, Math.round(mid + size / 2 + 1), tw, 1);
     }
@@ -511,10 +527,10 @@ export class Grid {
 
   /** Top of row r in sheet coordinates (below the header): the rows above it that show, at their heights. */
   rowY(r) {
-    let y = (r - this.hiddenBefore(r)) * ROW_H;
+    let y = (r - this.hiddenBefore(r)) * this.rowH;
     for (const k of this.customRows()) {
       if (k >= r) break;
-      if (!this.isHidden(k)) y += this.height(k) - ROW_H;
+      if (!this.isHidden(k)) y += this.height(k) - this.rowH;
     }
     return y;
   }
@@ -526,14 +542,14 @@ export class Grid {
     for (const k of this.customRows()) {
       if (this.isHidden(k)) continue;
       const vk = k - this.hiddenBefore(k);
-      const run = (vk - vis) * ROW_H;
-      if (y < left + run) return this.nthVisible(vis + Math.floor((y - left) / ROW_H));
+      const run = (vk - vis) * this.rowH;
+      if (y < left + run) return this.nthVisible(vis + Math.floor((y - left) / this.rowH));
       left += run;
       if (y < left + this.height(k)) return k;
       left += this.height(k);
       vis = vk + 1;
     }
-    return this.nthVisible(vis + Math.max(0, Math.floor((y - left) / ROW_H)));
+    return this.nthVisible(vis + Math.max(0, Math.floor((y - left) / this.rowH)));
   }
 
   /** The i-th row (from 0) among those no filter hides. */
@@ -576,10 +592,10 @@ export class Grid {
     const y = this.rowY(r);
     const cw = this.width(c);
     if (x < this.wrap.scrollLeft) this.wrap.scrollLeft = x;
-    else if (x + cw > this.wrap.scrollLeft + w - HEAD_W) this.wrap.scrollLeft = x + cw - (w - HEAD_W);
+    else if (x + cw > this.wrap.scrollLeft + w - this.headW) this.wrap.scrollLeft = x + cw - (w - this.headW);
     const rh = this.height(r);
     if (y < this.wrap.scrollTop) this.wrap.scrollTop = y;
-    else if (y + rh > this.wrap.scrollTop + h - HEAD_H) this.wrap.scrollTop = y + rh - (h - HEAD_H);
+    else if (y + rh > this.wrap.scrollTop + h - this.headH) this.wrap.scrollTop = y + rh - (h - this.headH);
   }
 
   /** Where a mouse event lands: { r, c } (-1 in a header), a column edge (edge) or row edge (redge) to drag. */
@@ -587,19 +603,19 @@ export class Grid {
     const rect = this.wrap.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const sx = x - HEAD_W + this.wrap.scrollLeft;
-    const sy = y - HEAD_H + this.wrap.scrollTop;
-    const r = y < HEAD_H ? -1 : this.rowAt(sy);
-    const c = x < HEAD_W ? -1 : this.colAt(sx);
+    const sx = x - this.headW + this.wrap.scrollLeft;
+    const sy = y - this.headH + this.wrap.scrollTop;
+    const r = y < this.headH ? -1 : this.rowAt(sy);
+    const c = x < this.headW ? -1 : this.colAt(sx);
     let edge = -1;
-    if (y < HEAD_H && c >= 0) {
+    if (y < this.headH && c >= 0) {
       const right = this.colX(c + 1);
       const left = this.colX(c);
       if (Math.abs(sx - right) < 5) edge = c;
       else if (Math.abs(sx - left) < 5 && c > 0) edge = c - 1;
     }
     let redge = -1;
-    if (x < HEAD_W && r >= 0) {
+    if (x < this.headW && r >= 0) {
       const top = this.rowY(r);
       if (Math.abs(sy - (top + this.height(r))) < 4) redge = r;
       else if (Math.abs(sy - top) < 4 && r > 0) redge = this.stepRow(r, -1);
@@ -667,11 +683,11 @@ export class Grid {
     // A cell's button (a table's filter arrow, a total picker).
     if (h.r >= 0 && h.c >= 0 && this.lookAt) {
       const f = this.lookAt(h.r, h.c);
-      const right = HEAD_W + this.colX(h.c + 1) - this.wrap.scrollLeft;
+      const right = this.headW + this.colX(h.c + 1) - this.wrap.scrollLeft;
       if (f.btn && h.x >= right - BTN_W - 3 && h.x <= right) {
         this.select(h.r, h.c);
         const rect = this.wrap.getBoundingClientRect();
-        const top = rect.top + HEAD_H + this.rowY(h.r) - this.wrap.scrollTop;
+        const top = rect.top + this.headH + this.rowY(h.r) - this.wrap.scrollTop;
         this.hooks.onCellButton?.(h.r, h.c, { left: rect.left + right - BTN_W - 3, top, bottom: top + this.height(h.r), right: rect.left + right });
         return;
       }
@@ -797,7 +813,7 @@ export class Grid {
     if (!this.widths.has(this.sheet)) this.widths.set(this.sheet, new Map());
     const w = this.widths.get(this.sheet);
     px = Math.round(Math.max(MIN_COL_W, Math.min(MAX_SIZE, px)));
-    if (px === COL_W) w.delete(c); else w.set(c, px);
+    if (px === this.colW) w.delete(c); else w.set(c, px);
     this.draw();
   }
 
@@ -805,7 +821,7 @@ export class Grid {
     if (!this.heights.has(this.sheet)) this.heights.set(this.sheet, new Map());
     const h = this.heights.get(this.sheet);
     px = Math.round(Math.max(MIN_ROW_H, Math.min(MAX_SIZE, px)));
-    if (px === ROW_H) h.delete(r); else h.set(r, px);
+    if (px === this.rowH) h.delete(r); else h.set(r, px);
     this.draw();
   }
 
@@ -826,7 +842,7 @@ export class Grid {
       const v = this.book.value(this.sheet, r, c);
       if (v === null || v === '') continue;
       const f = this.formats.get(this.sheet, r, c);
-      ctx.font = f === this.formats.styles[0] ? FONT : Formats.font(f);
+      ctx.font = f === this.formats.styles[0] ? this.font : Formats.font(f, this.base);
       best = Math.max(best, ctx.measureText(isError(v) ? v.code : formatValue(v, f)).width + 12);
     }
     this.setWidth(c, best);
@@ -834,11 +850,11 @@ export class Grid {
 
   /** Fits a row to the largest text size in it (the default height when nothing is bigger). */
   autoHeight(r) {
-    let best = ROW_H;
+    let best = this.rowH;
     const used = this.book.usedArea(this.sheet);
     for (let c = 0; c <= used.c2; c++) {
-      const size = this.formats.get(this.sheet, r, c).size || 13;
-      if (size > 13) best = Math.max(best, Math.round(size * 1.5) + 6);
+      const size = this.formats.get(this.sheet, r, c).size || this.base.size;
+      if (size > this.base.size) best = Math.max(best, Math.round(size * 1.5) + 6);
     }
     this.setHeight(r, best);
   }
@@ -851,7 +867,7 @@ export class Grid {
     const { r, c } = this.sel;
     const ext = e.shiftKey;
     const at = ext ? { r: this.sel.r2, c: this.sel.c2 } : { r, c };
-    const page = Math.max(1, Math.floor((this.view.h - HEAD_H) / ROW_H) - 1);
+    const page = Math.max(1, Math.floor((this.view.h - this.headH) / this.rowH) - 1);
     const jump = (dr, dc) => (mod ? this.edge(at.r, at.c, dr, dc) : { r: dr ? this.stepRow(at.r, dr) : at.r, c: at.c + dc });
     let to = null;
     if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); this.openCellButton(); return; }
@@ -962,16 +978,16 @@ export class Grid {
   fitEditor() {
     if (!this.editing) return;
     const { c, input } = this.editing;
-    this.ctx.font = FONT;
-    const room = this.view.w - (HEAD_W + this.colX(c) - this.wrap.scrollLeft) - 4;
+    this.ctx.font = this.font;
+    const room = this.view.w - (this.headW + this.colX(c) - this.wrap.scrollLeft) - 4;
     input.style.width = Math.max(this.width(c) + 1, Math.min(room, Math.ceil(this.ctx.measureText(input.value).width) + 14)) + 'px';
   }
 
   placeEditor() {
     if (!this.editing) return;
     const { r, c, input } = this.editing;
-    const x = HEAD_W + this.colX(c) - this.wrap.scrollLeft;
-    const y = HEAD_H + this.rowY(r) - this.wrap.scrollTop;
+    const x = this.headW + this.colX(c) - this.wrap.scrollLeft;
+    const y = this.headH + this.rowY(r) - this.wrap.scrollTop;
     input.style.left = this.wrap.offsetLeft + x + 'px';
     input.style.top = this.wrap.offsetTop + y + 'px';
     input.style.minWidth = this.width(c) + 1 + 'px';

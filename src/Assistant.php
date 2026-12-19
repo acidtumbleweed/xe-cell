@@ -23,7 +23,7 @@ final class Assistant
         'description' => 'Reads the workbook and changes it on the person’s behalf: formulas, data, tables, formatting, sheets.',
     ]];
     public const READS = ['read'];
-    public const CHANGES = ['set', 'rows', 'clear', 'format', 'table', 'table_totals', 'table_sort', 'resize_table', 'insert_rows', 'insert_cols', 'delete_rows', 'delete_cols', 'add_sheet', 'rename_sheet', 'delete_sheet', 'column_width', 'row_height', 'highlight', 'dropdown', 'select'];
+    public const CHANGES = ['set', 'rows', 'clear', 'format', 'table', 'table_totals', 'table_sort', 'resize_table', 'insert_rows', 'insert_cols', 'delete_rows', 'delete_cols', 'add_sheet', 'rename_sheet', 'delete_sheet', 'column_width', 'row_height', 'highlight', 'dropdown', 'theme', 'select'];
     public const MAX_STEPS = 4; // rounds of look-ups and answers for one question
     public const MAX_PROMPT = 4000;
     public const MAX_HISTORY = 6; // earlier questions sent along
@@ -286,7 +286,7 @@ final class Assistant
         return "You are the assistant inside xe-cell, a spreadsheet app. You help the person with their workbook: write and "
             . "explain formulas, fill in data, make and change tables, format cells, add and tidy sheets. Every message starts "
             . "with the workbook now (JSON): sheets (name, used range, tables with their columns), the sheet on show, the "
-            . "selection, the active cell, and the cells of the sheet on show as rows (a row number and its filled cells by "
+            . "selection, the active cell, the theme, and the cells of the sheet on show as rows (a row number and its filled cells by "
             . "column letter; a formula shows as `=formula → what it shows`). Rows left out (`truncated`) and other sheets' "
             . "cells you can look up with read.\n\n"
             . "You answer with `reply` (plain sentences to the person: short; say what you did and anything they should "
@@ -326,6 +326,11 @@ final class Assistant
             . "orange, purple); for scale: scale (gyr, ryg, wb, wr).\n"
             . "- dropdown {sheet, range, text (the choices: \"Yes,No,Maybe\", or a formula naming cells or a table column: "
             . "=Sheet2!A2:A20, =Products[Name]), options: strict (true = only those choices may be typed)}.\n"
+            . "- theme {options}: the workbook's look (the state's `theme` says what it is now): preset (paper, ledger, report, "
+            . "night, garden, bigprint, plain: a whole look), or any of font (system, humanist, rounded, narrow, serif, book, "
+            . "mono, typewriter), palette (paper, slate, ocean, forest, plum, ember, rose, ink), size (11, 12, 13, 14, 15, 16 or "
+            . "18: the cells' text size), density (compact, normal, roomy: how tall rows are), scheme (auto, light, dark), lines "
+            . "(true/false: grid lines). Cells keep their own formats.\n"
             . "- select {sheet, range}: shows the person the cells.\n\n"
             . "Rules: use only the functions listed below, and references the way the sheet writes them (A1, Sheet2!B3, "
             . "Table1[Price], and [@Qty] for the same row inside a table: a formula using [@…] in a table column fills the "

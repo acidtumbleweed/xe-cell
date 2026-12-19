@@ -6,6 +6,7 @@
 import { a1, colName, colIndex, parseA1, moveFormula, MAX_ROWS, MAX_COLS } from './engine/index.js';
 import { HELP, signature } from './engine/help.js';
 import { el } from './panels.js';
+import { FONTS, PALETTES, SIZES as THEME_SIZES, DENSITIES, SCHEMES, PRESETS } from './theme.js';
 import { STYLES, NUMBER_FORMATS, SIZES, withStyle, borderChange } from './formats.js';
 import { TABLE_STYLES, TOTALS, dataEnd, headerFixes, defaultTotals, sortPlan, currentRegion } from './tables.js';
 import { KINDS, LOOKS, BAR_COLORS, SCALES } from './cond.js';
@@ -147,6 +148,7 @@ export function setupAssistant(app) {
       sheet: book.sheets[s].name,
       selection: rangeText(g),
       active: { cell: a1(r, c), text: book.input(s, r, c), shown: app.shownText(book.value(s, r, c), s, r, c) },
+      theme: app.theme(),
       rows,
       ...(truncated ? { truncated } : {}),
       functions: Object.keys(HELP).sort().map(signature),
@@ -397,6 +399,31 @@ export function setupAssistant(app) {
       show(g.sheet);
       run(app.transact(() => { for (let r = g.r1; r <= g.r2; r++) grid.setHeight(r, px); }));
       return `Rows ${g.r1 + 1}${g.r2 > g.r1 ? '–' + (g.r2 + 1) : ''}: ${grid.height(g.r1)} px tall`;
+    },
+    theme(a) {
+      const o = a.options;
+      const partial = {};
+      if (o.preset) {
+        const p = PRESETS[String(o.preset).toLowerCase()];
+        if (!p) throw new UserError(`The presets are ${Object.keys(PRESETS).join(', ')}.`);
+        Object.assign(partial, p.theme);
+      }
+      const choices = { font: FONTS, palette: PALETTES, density: DENSITIES, scheme: SCHEMES };
+      for (const [k, table] of Object.entries(choices)) {
+        if (o[k] === undefined || o[k] === '') continue;
+        const v = String(o[k]).toLowerCase();
+        if (!table[v]) throw new UserError(`${k} is one of ${Object.keys(table).join(', ')}.`);
+        partial[k] = v;
+      }
+      if (o.size !== undefined && o.size !== '') {
+        const n = Number(o.size);
+        if (!THEME_SIZES.includes(n)) throw new UserError(`Text sizes are ${THEME_SIZES.join(', ')}.`);
+        partial.size = n;
+      }
+      if (o.lines !== undefined && o.lines !== '') partial.lines = !/^(false|no|off|0)$/i.test(String(o.lines).trim());
+      if (!Object.keys(partial).length) throw new UserError('Which part of the theme? preset, font, palette, size, density, scheme or lines.');
+      run(app.setTheme(partial));
+      return `Theme: ${app.describeTheme(app.theme())}`;
     },
     highlight(a) {
       const g = clamp(where(a));

@@ -8,7 +8,9 @@ import { MAX_ROWS, MAX_COLS, toText, isError } from './engine/index.js';
  * bt, br, bb, bl (border colours: top, right, bottom, left) }. Missing = the default.
  */
 export const KEYS = ['b', 'i', 'u', 's', 'size', 'color', 'fill', 'align', 'bt', 'br', 'bb', 'bl', 'nf', 'dp', 'sym'];
+/** What a cell with no size or font of its own draws with when the book has no theme (theme.js sets the real one). */
 export const DEFAULT_SIZE = 13;
+export const DEFAULT_FAMILY = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 export const SIZES = [9, 10, 11, 12, 13, 14, 16, 18, 20];
 
 // ---- Number formats: how a number is shown (the value itself never changes) ----
@@ -96,7 +98,7 @@ export function clean(f) {
   for (const k of KEYS) {
     const v = f[k];
     if (v === undefined || v === null || v === '' || v === false || (v === 0 && k !== 'dp')) continue;
-    if (k === 'size' && v === DEFAULT_SIZE) continue;
+    if (k === 'size' && !(v >= 6 && v <= 200)) continue; // a size is kept even at the default: the theme's size may differ
     if (k === 'align' && !['left', 'center', 'right'].includes(v)) continue;
     if (k === 'nf' && (v === 'general' || !NUMBER_FORMATS[v])) continue;
     if (k === 'dp' && !(v >= 0 && v <= 10)) continue;
@@ -222,9 +224,9 @@ export class Formats {
     for (const [s, list] of cells) for (const [r, c, id] of list) if (map[id]) this.setId(s, r, c, map[id]);
   }
 
-  /** The font a format draws with. */
-  static font(f) {
-    return `${f.i ? 'italic ' : ''}${f.b ? 'bold ' : ''}${f.size || DEFAULT_SIZE}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+  /** The font a format draws with: its own size over the base (the theme's size and family). */
+  static font(f, base = { size: DEFAULT_SIZE, family: DEFAULT_FAMILY }) {
+    return `${f.i ? 'italic ' : ''}${f.b ? 'bold ' : ''}${f.size || base.size}px ${base.family}`;
   }
 }
 

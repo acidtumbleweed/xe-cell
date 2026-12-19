@@ -4,6 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{title}</title>
+    <!-- Light or dark before the first paint; the book’s theme (theme-panel.js) sets it for real once loaded. -->
+    <script>document.documentElement.dataset.scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";</script>
     <link rel="stylesheet" href="/app.css">
     <script type="module" src="/js/app.js"></script>
 </head>

@@ -64,14 +64,24 @@ and it goes in. A formula with functions inside functions is laid out nested in 
 cell or puts it at the caret.
 
 **Files** (File ▾): New, Open… (Ctrl+O), the recent files, Save (Ctrl+S), Save as… (Ctrl+Shift+S), Export the
-sheet as CSV…, Close. A workbook is a `.xecell` file (JSON: every sheet's cells as typed, formats, tables,
-highlight rules, dropdown lists, widths and heights); `.csv` files open too (the separator is sniffed) and the
-sheet on show exports as CSV of what the cells show. In the desktop app the OS's own dialogs choose the files,
-the title shows the file's name with a `*` while there's something to save, and `.xecell` files open in xe-cell
-from the file manager. In a browser (`php -S`), Open takes a file from the computer and Save downloads one.
-Leaving a changed book (New, Open, Close) asks first. The PHP behind it (`src/Files.php`, `/api/file/*`) only
-touches absolute `.xecell`/`.csv` paths that came from a dialog, the recent list or the file the app was started
-with, and writes by temp file + rename.
+sheet as CSV…, Close. A workbook is a `.cells` file (JSON: every sheet's cells as typed, formats, tables,
+highlight rules, dropdown lists, widths and heights, the theme); `.csv` files open too (the separator is sniffed)
+and the sheet on show exports as CSV of what the cells show. Files saved under the older `.xecell` name still open
+and save back under it. In the desktop app the OS's own dialogs choose the files, the title shows the file's name
+with a `*` while there's something to save, and `.cells` (and `.xecell`) files open in xe-cell from the file
+manager. In a browser (`php -S`), Open takes a file from the computer and Save downloads one. Leaving a changed
+book (New, Open, Close) asks first. The PHP behind it (`src/Files.php`, `/api/file/*`) only touches absolute
+`.cells`/`.xecell`/`.csv` paths that came from a dialog, the recent list or the file the app was started with, and
+writes by temp file + rename.
+
+**Theme** (Theme ▾): each workbook has a look of its own, saved in the file: a preset (Paper, Ledger, Report, Night,
+Garden, Big print, Plain) or any mix of font (system, humanist, rounded, narrow, serif, book serif, monospace,
+typewriter: system fonts, nothing to download), text size (11–18 px: the default row height, column width and
+headers scale with it), row density (compact, normal, roomy), a colour palette (Paper, Slate, Ocean, Forest, Plum,
+Ember, Rose, Ink: the window, the grid's headers and lines, selection and buttons follow), light or dark or whatever
+the system is, and grid lines on or off. A cell's own size and colours always win over the theme, and widths or
+heights set by hand stay in pixels. Each change is an undo step; the assistant changes the theme too ("make this
+dark with a serif font").
 
 Keys: arrows, Ctrl+arrows (to the edge of data), Page Up/Down, Home/End, Tab/Enter, F2 or typing to edit,
 Esc to cancel, Delete, Ctrl+A, Ctrl+Z/Y, Ctrl+D/R (fill down/right), Ctrl+C/X/V (TSV; formulas pasted inside

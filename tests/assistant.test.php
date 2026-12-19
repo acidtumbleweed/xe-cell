@@ -67,6 +67,7 @@ eq(preg_match('/20\d\d-\d\d-\d\d/', str_replace('2025-03-01', '', Assistant::Sys
 
 // Cleaning actions.
 eq(Assistant::Clean(['type' => 'make_coffee']), null, 'an unknown type is dropped');
+eq(Assistant::Clean(['type' => 'theme', 'options' => [['name' => 'palette', 'value' => 'ocean'], ['name' => 'lines', 'value' => false]]])['options'], ['palette' => 'ocean', 'lines' => 'false'], 'a theme change keeps its options');
 $a = Assistant::Clean(['type' => 'rows', 'sheet' => ' Sheet1 ', 'range' => 'A1', 'text' => '', 'rows' => [['Price', 3, true], 'not a row', [1.5]], 'options' => [['name' => 'style', 'value' => 'green'], ['name' => 'totals', 'value' => true], ['name' => '', 'value' => 'x'], 'junk']]);
 eq($a, ['type' => 'rows', 'sheet' => 'Sheet1', 'range' => 'A1', 'text' => '', 'rows' => [['Price', '3', 'TRUE'], ['1.5']], 'options' => ['style' => 'green', 'totals' => 'true']], 'texts, rows and options cleaned');
 $big = Assistant::Clean(['type' => 'rows', 'rows' => array_fill(0, 600, array_fill(0, 70, 'x'))]);

@@ -18,18 +18,30 @@ must not reach the disk).
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
 - Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`,
-  `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `node tests/formula.test.mjs`, `php tests/files.test.php`,
+  `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `node tests/formula.test.mjs`, `node tests/theme.test.mjs`,
+  `php tests/files.test.php`,
   `php tests/assistant.test.php`.
 - **Files** = `src/Files.php` (`/api/file/recent|open|save|forget` in public/index.php; POSTs need header
   `X-Xe-Cell: 1` and a loopback Host; `Handle()` routes; dialogs through `Phpxe\Desktop\Desktop` only when
-  `IsDesktop()`, else open/save take a path the page already has; `Check()` = absolute, `.xecell`/`.csv` only,
+  `IsDesktop()`, else open/save take a path the page already has; `Check()` = absolute, `.cells`/`.csv` only (`OLDER`:
+  `.xecell` reads as kind `cells` and saves back under its name; new files get `.cells`),
   `WriteAtomic`; the recent list in `recent.json` in `Desktop::DataDir()` or storage/) + `public/js/files.js`
   (`setupFiles(app)`: the File ▾ menu, Ctrl+O/S/Shift+S, dirty = `app.undoTop() !== savedTop`, the title, the
   current file in localStorage `xe-cell-file` beside the autosaved book; `?open=<path>` at start = manifest
   `install.openUrl`; a browser without `window.phpxe` picks files with `<input type=file>` and downloads saves) +
   `public/js/csv.js` (`parseCsv/toCsv/sniffSeparator`). A new file = `loadBook(data|null)` in app.js (`resetBook`:
   `book.reset()`, `formats.reset()`, tables/rules/lists cleared, grid sizes and history dropped, then `restore`).
-  The `.xecell` format IS `snapshot()` (version 3): changing it means reading older versions in `restore`.
+  The `.cells` format IS `snapshot()` (version 4 = 3 + `theme`): changing it means reading older versions in `restore`.
+- **Theme** = `public/js/theme.js` (pure, tested: `FONTS`, `PALETTES` (hue/sat + an hsl accent → `colours(theme, dark)` =
+  every CSS variable the grid reads), `SIZES`, `DENSITIES`, `SCHEMES`, `PRESETS`, `cleanTheme` (anything → a whole valid
+  theme), `metrics` (font, default row height/headers/column width: the default theme = the old constants 24/52/100))
+  + `public/js/theme-panel.js` (`applyTheme` sets the variables, `data-scheme` and `--cell-font/--cell-size` on `<html>`;
+  `setupTheme(app)` = the Theme ▾ panel). app.js holds `theme`, saves it in `snapshot()`, `tx.theme(partial)` in
+  `transact` (compared as JSON → `step.theme`), `setTheme`/`applyBookTheme` (→ `grid.setTheme(metrics)`: the grid's
+  `rowH/headH/headW/colW/font/base` are per instance, never constants; `Formats.font(f, base)`). Dark = `:root[data-scheme=
+  "dark"]` in app.css (the layout's head script sets it before the first paint), never the media query alone. A cell's
+  `size` is absolute (`clean` keeps 13): no size = the theme's. The assistant's `theme` action takes the same fields.
+  Test: `node tests/theme.test.mjs`.
 - **Formula builder** = `public/js/formula-text.js` (pure, tested: `scan` = tolerant tokens covering every character
   with bracket depths and `unmatched`; `callAt` = the innermost call and argument at the caret; `wordAt`/`suggest` =
   a half-typed name; `canPointAt` = whether a clicked cell may go in at the caret; `refsIn`; `prettyFormula` = the

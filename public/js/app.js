@@ -1,7 +1,7 @@
 // The spreadsheet window: a workbook, the grid, the formula bar, sheet tabs, undo and autosave.
 import { Workbook, FormulaError, a1, colName, parseRange, moveFormula, isError, toText, inputKind, renameTableRefs, sheetOfKey, rowOfKey, colOfKey, MAX_ROWS, MAX_COLS } from './engine/index.js';
 import { Grid } from './grid.js';
-import { Formats, STYLES, SIZES, DEFAULT_SIZE, NUMBER_FORMATS, withStyle, borderChange, formatValue, decimalsOf } from './formats.js';
+import { Formats, STYLES, SIZES, NUMBER_FORMATS, withStyle, borderChange, formatValue, decimalsOf } from './formats.js';
 import { Tables, dataEnd, carryFormulas, headerFixes, totalCells, hiddenRows } from './tables.js';
 import { Lists, matchChoice } from './lists.js';
 import { Rules } from './cond.js';
@@ -10,6 +10,8 @@ import { shiftPlan, shiftRect, shiftTable } from './shift.js';
 import { setupFiles } from './files.js';
 import { setupFormulaHelp } from './formula.js';
 import { setupAssistant } from './assistant.js';
+import { DEFAULT_THEME, cleanTheme, describeTheme } from './theme.js';
+import { applyTheme, setupTheme } from './theme-panel.js';
 
 const STORE = 'xe-cell-book'; // the autosaved working copy (per viewer, this window only); files are the File menu's
 const $ = (id) => document.getElementById(id);
@@ -23,6 +25,8 @@ let panels;
 let files;
 let formulaHelp;
 let assistant;
+let themePanel;
+let theme = { ...DEFAULT_THEME }; // the book's look (theme.js); saved with it
 const undo = [];
 const redo = [];
 let grid;
@@ -34,7 +38,8 @@ function snapshot() {
   const at = new Map(book.order.map((id, i) => [id, i]));
   const onSheets = (items) => items.filter((x) => at.has(x.sheet)).map((x) => ({ ...x, sheet: at.get(x.sheet) }));
   return {
-    version: 3,
+    version: 4, // 4 = theme added (3 and older open as the default theme)
+    theme,
     styles: formats.styles,
     tables: onSheets(tables.list),
     rules: onSheets(rules.list),
@@ -74,7 +79,18 @@ function restore(data) {
   if (data.tables) tables.load(JSON.stringify(data.tables));
   if (data.rules) rules.load(JSON.stringify(data.rules));
   if (data.lists) lists.load(JSON.stringify(data.lists));
+  theme = cleanTheme(data.theme);
   book.refreshTables(); // formulas with Table1[…] were read before the tables were there
+}
+
+/** Puts the book's theme on the page and the grid (after a load, an undo, or the system switching light/dark). */
+function applyBookTheme() {
+  grid.setTheme(applyTheme(theme));
+}
+
+/** Changes the book's theme (a partial theme: just the fields that change) as one undo step; returns an error or null. */
+function setTheme(partial) {
+  return transact((tx) => tx.theme(partial));
 }
 
 /** Empties everything (book, looks, tables, rules, lists, sizes, history) for a new or opened file. */
@@ -89,6 +105,7 @@ function resetBook() {
   grid.widths = new Map();
   grid.heights = new Map();
   grid.hidden = new Map();
+  theme = { ...DEFAULT_THEME };
   undo.length = 0;
   redo.length = 0;
 }
@@ -97,6 +114,7 @@ function resetBook() {
 function loadBook(data) {
   resetBook();
   if (data?.sheets?.length) restore(data); else book.addSheet('Sheet1');
+  applyBookTheme();
   grid.showSheet(book.order[0]);
   refilter();
   renderTabs();
@@ -141,6 +159,7 @@ function transact(fn) {
   let renamed = null; // [sheet, old name, new name]
   const sheetsBefore = book.sheetState();
   const layoutBefore = grid.layoutState();
+  const themeBefore = JSON.stringify(theme);
   const t0 = performance.now();
   let evaluated = 0;
   const tx = {
@@ -188,6 +207,8 @@ function transact(fn) {
     },
     /** Moves a sheet's formats with inserted or deleted rows or columns. */
     shiftLooks(sheet, axis, at, n) { looks.push(...formats.shift(sheet, axis, at, n)); },
+    /** Changes the book's theme: the fields given over the ones it has. */
+    theme(partial) { theme = cleanTheme({ ...theme, ...partial }); applyBookTheme(); },
   };
   try {
     fn(tx);
@@ -202,6 +223,7 @@ function transact(fn) {
     rules.load(rulesBefore);
     lists.load(listsBefore);
     if (grid.layoutState() !== layoutBefore) grid.setLayoutState(layoutBefore);
+    if (JSON.stringify(theme) !== themeBefore) { theme = JSON.parse(themeBefore); applyBookTheme(); }
     if (e instanceof FormulaError) return 'That formula has a problem: ' + e.message;
     if (e instanceof UserError) return e.message;
     throw e;
@@ -218,7 +240,9 @@ function transact(fn) {
   if (JSON.stringify(sheetsAfter) !== JSON.stringify(sheetsBefore)) step.sheets = [sheetsBefore, sheetsAfter];
   const layoutAfter = grid.layoutState();
   if (layoutAfter !== layoutBefore) step.layout = [layoutBefore, layoutAfter];
-  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists && !step.sheet && !step.sheets && !step.layout) return null;
+  const themeAfter = JSON.stringify(theme);
+  if (themeAfter !== themeBefore) step.theme = [themeBefore, themeAfter];
+  if (!step.cells.length && !looks.length && !step.tables && !step.rules && !step.lists && !step.sheet && !step.sheets && !step.layout && !step.theme) return null;
   undo.push(step);
   if (undo.length > 500) undo.shift();
   redo.length = 0;
@@ -254,6 +278,7 @@ function stepUndo(redoing) {
   if (step.sheets) book.setSheetState(step.sheets[side]); // before the cells: their texts name sheets
   if (step.sheet) book.renameSheet(step.sheet[0], step.sheet[redoing ? 2 : 1]); // before the cells: their texts name it
   if (step.layout) grid.setLayoutState(step.layout[side]);
+  if (step.theme) { theme = JSON.parse(step.theme[side]); applyBookTheme(); }
   formats.undo(step.looks, !redoing);
   if (step.cells.length) book.setMany(step.cells.map(([s, r, c, b, a]) => [s, r, c, redoing ? a : b]));
   to.push(step);
@@ -852,7 +877,7 @@ function showFormat() {
   const f = formats.get(grid.sheet, grid.sel.r, grid.sel.c);
   for (const b of document.querySelectorAll('[data-fmt]')) b.setAttribute('aria-pressed', f[b.dataset.fmt] ? 'true' : 'false');
   for (const b of document.querySelectorAll('[data-align]')) b.setAttribute('aria-pressed', f.align === b.dataset.align ? 'true' : 'false');
-  $('fmt-size').value = String(f.size || DEFAULT_SIZE);
+  $('fmt-size').value = String(f.size || theme.size);
   $('fmt-number').value = f.nf || 'general';
   $('table-btn').setAttribute('aria-pressed', tables.at(grid.sheet, grid.sel.r, grid.sel.c) ? 'true' : 'false');
   const match = Object.entries(STYLES).find(([, st]) => Object.keys(st.f).length && Object.entries(st.f).every(([k, v]) => f[k] === v));
@@ -890,6 +915,7 @@ function setupFormatBar() {
   $('table-btn').addEventListener('click', (e) => panels.tableMenu(e.currentTarget));
   $('highlight-btn').addEventListener('click', (e) => panels.highlightMenu(e.currentTarget));
   $('list-btn').addEventListener('click', (e) => panels.listMenu(e.currentTarget));
+  $('theme-btn').addEventListener('click', (e) => themePanel.menu(e.currentTarget));
   const size = $('fmt-size');
   for (const n of SIZES) size.add(new Option(String(n), String(n)));
   size.addEventListener('change', () => { formatCells((f) => ({ ...f, size: Number(size.value) })); grid.focus(); });
@@ -1133,6 +1159,8 @@ function start() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORE) || 'null'); } catch { saved = null; }
   if (saved?.sheets?.length) restore(saved); else book.addSheet('Sheet1');
+  themePanel = setupTheme({ theme: () => theme, setTheme, applyTheme: applyBookTheme, status });
+  applyBookTheme();
   refilter();
   grid.draw();
   renderTabs();
@@ -1153,6 +1181,9 @@ function start() {
     book, grid, tables, rules, lists, formats, transact, commit, shiftSheet, writeTotals, resizeTable, status, renderTabs, showActive, shownText, UserError,
     undoDepth: () => undo.length,
     undoOnce: () => stepUndo(false),
+    theme: () => theme,
+    setTheme,
+    describeTheme,
   });
 
   // The formula bar edits the active cell too.
@@ -1194,7 +1225,7 @@ function start() {
   $('undo').addEventListener('click', () => { stepUndo(false); grid.focus(); });
   $('redo').addEventListener('click', () => { stepUndo(true); grid.focus(); });
   grid.focus();
-  window.xeCell = { book, grid, formats, tables, rules, lists, files, formulaHelp, assistant }; // handy from the developer console
+  window.xeCell = { book, grid, formats, tables, rules, lists, files, formulaHelp, assistant, theme: () => theme, setTheme }; // handy from the developer console
 }
 
 start();
