@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ef1a21b0de3d7518caa981acdfd70426",
+    "content-hash": "e7435fd4b1510ee42300f1bb0d891149",
     "packages": [
         {
             "name": "acidtumbleweed/phpxe",
@@ -12,12 +12,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/acidtumbleweed/phpxe.git",
-                "reference": "400276ae0d7d78b4a11e6107e7f9b00d1aa497f8"
+                "reference": "7986ed2b56a508a7a045f9b7262ba75e27dd29ba"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/acidtumbleweed/phpxe/zipball/400276ae0d7d78b4a11e6107e7f9b00d1aa497f8",
-                "reference": "400276ae0d7d78b4a11e6107e7f9b00d1aa497f8",
+                "url": "https://api.github.com/repos/acidtumbleweed/phpxe/zipball/7986ed2b56a508a7a045f9b7262ba75e27dd29ba",
+                "reference": "7986ed2b56a508a7a045f9b7262ba75e27dd29ba",
                 "shasum": ""
             },
             "require": {
@@ -65,10 +65,10 @@
             ],
             "description": "phpxe (PHP Executable): HTML components compiled ahead of time. Contains the assembly (runtime), parser and compiler libraries. Plugins live in their own packages, like acidtumbleweed/phpxe-bulma.",
             "support": {
-                "source": "https://github.com/acidtumbleweed/phpxe/tree/v0.1.2",
+                "source": "https://github.com/acidtumbleweed/phpxe/tree/v0.1.8",
                 "issues": "https://github.com/acidtumbleweed/phpxe/issues"
             },
-            "time": "2026-12-07T20:06:07+00:00"
+            "time": "2026-12-19T03:13:30+00:00"
         },
         {
             "name": "acidtumbleweed/phpxe-desktop",
@@ -127,5 +127,5 @@
         "php": ">=8.2"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }
