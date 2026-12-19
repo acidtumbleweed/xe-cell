@@ -129,6 +129,30 @@ eq(rules.list.length, 1, 'clearing a column keeps other rules');
   eq(tableRefText({ table: 'T', area: 'totals', col1: 'A b', col2: null }), 'T[[#Totals],[A b]]', 'canonical text');
 }
 
+// A table on another sheet, looked up with INDEX/MATCH (what the assistant writes for a stats table)
+{
+  const b = new Workbook();
+  b.addSheet('Party'); b.addSheet('Stats');
+  const stats = [['Class', 'HP', 'HP_Lv'], ['Mage', 28, 3], ['Knight', 40, 5]];
+  b.setMany(stats.flatMap((row, r) => row.map((v, c) => [1, r, c, String(v)])));
+  const party = [['Name', 'Class', 'Level', 'HP'], ['Ada', 'Knight', 3, ''], ['Bo', 'Mage', 1, '']];
+  b.setMany(party.flatMap((row, r) => row.map((v, c) => [0, r, c, String(v)])));
+  const ts = new Tables();
+  ts.add(1, { r1: 0, c1: 0, r2: 2, c2: 2 }).name = 'ClassStats';
+  ts.add(0, { r1: 0, c1: 0, r2: 2, c2: 3 }).name = 'Party';
+  b.tableLookup = (name, sheet, r, c) => {
+    const x = name === null ? ts.at(sheet, r, c) : ts.byName(name);
+    if (!x) return null;
+    const headers = []; for (let cc = x.c1; cc <= x.c2; cc++) headers.push(String(b.value(x.sheet, x.r1, cc)));
+    return { sheet: x.sheet, r1: x.r1, c1: x.c1, r2: x.r2, c2: x.c2, totals: x.totals, headers };
+  };
+  const f = '=INDEX(ClassStats[HP],MATCH([@Class],ClassStats[Class],0))+([@Level]-1)*INDEX(ClassStats[HP_Lv],MATCH([@Class],ClassStats[Class],0))';
+  b.setMany([[0, 1, 3, f], [0, 2, 3, f]]);
+  eq([b.value(0, 1, 3), b.value(0, 2, 3)], [50, 28], 'INDEX/MATCH into a table on another sheet');
+  b.set(1, 2, 1, '44');
+  eq(b.value(0, 1, 3), 54, 'a change on the other sheet reaches the formula');
+}
+
 // Renaming sheets
 {
   const b = new Workbook();

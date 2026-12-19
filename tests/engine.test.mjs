@@ -105,6 +105,9 @@ test('sheets', () => {
   eq(b.value(0, 0, 0), 16);
   b.set(0, 1, 0, '=Nope!A1');
   eq(b.value(0, 1, 0), ERR.REF);
+  b.setMany([[1, 1, 0, 'Knight'], [1, 1, 1, '40'], [1, 2, 0, 'Mage'], [1, 2, 1, '28']]);
+  b.set(0, 2, 0, "=INDEX('My data'!B2:B3,MATCH(\"Mage\",'My data'!A2:A3,0))");
+  eq(b.value(0, 2, 0), 28, 'INDEX/MATCH over another sheet');
 });
 
 test('bad formulas throw and change nothing', () => {
@@ -155,6 +158,7 @@ test('logic', () => {
 test('text', () => {
   eq(calc('=LEN("hello")'), 5); eq(calc('=UPPER("a")'), 'A'); eq(calc('=TRIM("  a   b ")'), 'a b');
   eq(calc('=LEFT("hello",2)'), 'he'); eq(calc('=RIGHT("hello",3)'), 'llo'); eq(calc('=MID("hello",2,3)'), 'ell');
+  eq(calc('=LEFT("hello")'), 'h', 'a left-out count is 1'); eq(calc('=RIGHT("hello")'), 'o'); eq(calc('=LEFT("hello",)'), 'h');
   eq(calc('=CONCAT("a",1,"b")'), 'a1b'); eq(calc('=SUBSTITUTE("a-b-c","-","+")'), 'a+b+c');
   eq(calc('=FIND("l","hello")'), 3); eq(calc('=SEARCH("L","hello")'), 3); eq(calc('=VALUE("12.5")'), 12.5);
   eq(calc('=TEXTJOIN(", ",TRUE,A1:A3)', { A1: 'x', A3: 'z' }), 'x, z'); eq(calc('=REPT("ab",3)'), 'ababab');
@@ -166,6 +170,8 @@ test('lookups', () => {
   eq(calc('=VLOOKUP(2,A1:B3,2,FALSE)', cells), 'two'); eq(calc('=VLOOKUP(2.5,A1:B3,2)', cells), 'two');
   eq(calc('=VLOOKUP(9,A1:B3,2,FALSE)', cells), ERR.NA); eq(calc('=MATCH(3,A1:A3,0)', cells), 3);
   eq(calc('=INDEX(A1:B3,3,2)', cells), 'three'); eq(calc('=INDEX(D1:F1,2)', cells), 'y');
+  eq(calc('=INDEX(A1:A3,2)', cells), 2, 'INDEX of a column with a row number alone'); eq(calc('=INDEX(B1:B3,3)', cells), 'three');
+  eq(calc('=INDEX(A1:B3,2)', cells), 2, 'row alone on a block = its first column'); eq(calc('=INDEX(A1:A3,4)', cells), ERR.REF);
   eq(calc('=XLOOKUP("two",B1:B3,A1:A3)', cells), 2); eq(calc('=XLOOKUP("nine",B1:B3,A1:A3,"none")', cells), 'none');
   eq(calc('=HLOOKUP("y",D1:F1,1,FALSE)', cells), 'y');
 });

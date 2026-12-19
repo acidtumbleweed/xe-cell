@@ -8,7 +8,9 @@ const err = (v) => v instanceof CellError;
 const num = (v) => toNumber(scalar(v));
 const text = (v) => toText(scalar(v));
 const bool = (v) => toBool(scalar(v));
-const opt = (args, i, dflt) => (i < args.length && args[i] !== null ? args[i] : dflt);
+// An optional argument: left out (undefined), or given empty (null) = the default. A left-out one must never
+// reach num(): num(undefined) is 0, which made INDEX(range, n) ask for column 0 (#REF!) and LEFT(x) take 0 letters.
+const opt = (args, i, dflt) => (i < args.length && args[i] != null ? args[i] : dflt);
 
 /**
  * Every number in the arguments, the SUM way: numbers inside ranges count (text, TRUE and empty
