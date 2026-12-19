@@ -17,7 +17,7 @@ export function setupFiles(app) {
   let savedTop = null; // the undo step on top when the book was last saved or opened (null = none)
 
   const name = () => current?.name || 'Book1';
-  const stem = () => name().replace(/\.(xecell|csv)$/i, '');
+  const stem = () => name().replace(/\.(cells|xecell|csv)$/i, '');
   const dirty = () => app.undoTop() !== savedTop;
 
   function title() {
@@ -96,7 +96,7 @@ export function setupFiles(app) {
       }
       const file = await pickFile();
       if (!file) return false;
-      loadText(null, file.name, /\.csv$/i.test(file.name) ? 'csv' : 'xecell', await file.text());
+      loadText(null, file.name, /\.csv$/i.test(file.name) ? 'csv' : 'cells', await file.text());
       return true;
     } catch (e) {
       app.status(e.message);
@@ -107,7 +107,7 @@ export function setupFiles(app) {
   /** A file from the computer, through the browser's own chooser. */
   function pickFile() {
     return new Promise((resolve) => {
-      const input = el('input', { type: 'file', accept: '.xecell,.csv,application/json,text/csv', hidden: true });
+      const input = el('input', { type: 'file', accept: '.cells,.xecell,.csv,application/json,text/csv', hidden: true });
       input.addEventListener('change', () => { resolve(input.files[0] || null); input.remove(); });
       input.addEventListener('cancel', () => { resolve(null); input.remove(); });
       document.body.append(input);
@@ -115,20 +115,20 @@ export function setupFiles(app) {
     });
   }
 
-  /** Saves the workbook: to its file, or (as = true, or no file yet, or a CSV) where the person says. */
+  /** Saves the workbook: to its file (an older .xecell keeps its name), or (as = true, no file yet, a CSV) where the person says. */
   async function save(as = false) {
     closePopup();
     app.commit(); // what's being typed goes in too
     const text = JSON.stringify(app.snapshot());
-    const toFile = !as && current?.path && current.kind === 'xecell';
+    const toFile = !as && current?.path && current.kind === 'cells';
     try {
       if (toFile || desktop) {
-        const f = await api('save', { path: toFile ? current.path : '', name: stem() + '.xecell', kind: 'xecell', text });
+        const f = await api('save', { path: toFile ? current.path : '', name: stem() + '.cells', kind: 'cells', text });
         if (f.cancelled) return false;
-        current = { path: f.path, name: f.name, kind: 'xecell' };
+        current = { path: f.path, name: f.name, kind: 'cells' };
       } else {
-        download(stem() + '.xecell', text, 'application/json');
-        current = { path: null, name: stem() + '.xecell', kind: 'xecell' };
+        download(stem() + '.cells', text, 'application/json');
+        current = { path: null, name: stem() + '.cells', kind: 'cells' };
       }
       markSaved();
       app.status(`Saved ${current.name}.`);
@@ -218,7 +218,7 @@ export function setupFiles(app) {
     let stored = null;
     try { stored = JSON.parse(localStorage.getItem(FILE_KEY) || 'null'); } catch { stored = null; }
     if (stored?.name) {
-      current = { path: stored.path || null, name: stored.name, kind: stored.kind || 'xecell' };
+      current = { path: stored.path || null, name: stored.name, kind: stored.kind === 'csv' ? 'csv' : 'cells' };
       savedTop = stored.dirty ? UNSAVED : app.undoTop();
     }
     title();

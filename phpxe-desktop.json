@@ -54,9 +54,14 @@
         ],
         "types": [
             {
+                "mime": "application/x-cells",
+                "glob": "*.cells",
+                "comment": "xe-cell workbook"
+            },
+            {
                 "mime": "application/x-xecell",
                 "glob": "*.xecell",
-                "comment": "xe-cell workbook"
+                "comment": "xe-cell workbook (older name)"
             }
         ],
         "openUrl": "/?open={path}"

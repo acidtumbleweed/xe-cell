@@ -6,13 +6,16 @@ use Phpxe\Desktop\Desktop;
 
 /**
  * Workbook files on disk: open and save through the desktop's own dialogs (or at a path the page already knows,
- * such as a recent file), and the list of recent files. Every path is absolute and ends in .xecell or .csv; it comes
+ * such as a recent file), and the list of recent files. Every path is absolute and ends in .cells (or the older
+ * .xecell), or .csv; it comes
  * from a dialog, the recent list or a file the app was asked to open, never from anything typed into the page.
  */
 final class Files
 {
     /** The file kinds this app reads and writes, with their dialog labels. */
-    public const KINDS = ['xecell' => 'xe-cell workbook', 'csv' => 'Comma-separated text'];
+    public const KINDS = ['cells' => 'xe-cell workbook', 'csv' => 'Comma-separated text'];
+    /** Older extensions still read (and written back to, when a file has one): extension => the kind it is. */
+    public const OLDER = ['xecell' => 'cells'];
     public const RECENT_MAX = 12;
     public const MAX_BYTES = 64 * 1024 * 1024;
 
@@ -50,7 +53,7 @@ final class Files
         if ($path === null || $path === '')
         {
             if (!$this->desktop) return ['error' => 'Choosing a file here needs the desktop app.'];
-            $path = Desktop::OpenFile(['title' => 'Open a workbook', 'filters' => [self::Filter(array_keys(self::KINDS))]]);
+            $path = Desktop::OpenFile(['title' => 'Open a workbook', 'filters' => [self::Filter(array_keys(self::KINDS), true)]]);
             if ($path === null) return ['cancelled' => true];
         }
         $problem = self::Check($path, true);
@@ -60,7 +63,7 @@ final class Files
         $text = file_get_contents($path);
         if ($text === false) return ['error' => 'Couldn’t read ' . basename($path) . '.'];
         $kind = self::KindOf($path);
-        if ($kind === 'xecell' && !is_array(json_decode($text, true))) return ['error' => basename($path) . ' isn’t an xe-cell workbook.'];
+        if ($kind === 'cells' && !is_array(json_decode($text, true))) return ['error' => basename($path) . ' isn’t an xe-cell workbook.'];
         $this->Remember($path);
         return ['path' => $path, 'name' => basename($path), 'kind' => $kind, 'text' => $text];
     }
@@ -79,7 +82,7 @@ final class Files
         if (self::KindOf($path) !== $kind) return ['error' => 'The file name has to end in .' . $kind . '.'];
         $problem = self::Check($path, false);
         if ($problem !== null) return ['error' => $problem];
-        if ($kind === 'xecell' && !is_array(json_decode($text, true))) return ['error' => 'Nothing to save: that isn’t a workbook.'];
+        if ($kind === 'cells' && !is_array(json_decode($text, true))) return ['error' => 'Nothing to save: that isn’t a workbook.'];
         if (!self::WriteAtomic($path, $text)) return ['error' => 'Couldn’t write ' . basename($path) . '.'];
         $this->Remember($path);
         return ['path' => $path, 'name' => basename($path), 'kind' => $kind];
@@ -123,7 +126,7 @@ final class Files
     public static function Check(string $path, bool $mustExist): ?string
     {
         if (str_contains($path, "\0") || !self::IsAbsolute($path)) return 'That isn’t a file path this app can use.';
-        if (self::KindOf($path) === null) return 'Only .xecell workbooks and .csv files open here.';
+        if (self::KindOf($path) === null) return 'Only .cells workbooks (or older .xecell ones) and .csv files open here.';
         if ($mustExist) return is_file($path) && is_readable($path) ? null : 'There’s no file at ' . $path . '.';
         if (file_exists($path) && !is_file($path)) return $path . ' isn’t a file.';
         if (!is_dir(dirname($path))) return 'The folder ' . dirname($path) . ' doesn’t exist.';
@@ -135,25 +138,28 @@ final class Files
         return str_starts_with($path, '/') || (bool)preg_match('#^[A-Za-z]:[\\\\/]#', $path) || str_starts_with($path, '\\\\');
     }
 
-    /** xecell | csv | null, by the file's extension. */
+    /** cells | csv | null, by the file's extension (an older .xecell is a cells file). */
     public static function KindOf(string $path): ?string
     {
         $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-        return isset(self::KINDS[$ext]) ? $ext : null;
+        return self::KINDS[$ext] ?? false ? $ext : (self::OLDER[$ext] ?? null);
     }
 
     /** A file name a dialog can suggest: no folders, no control characters, the right extension. */
     public static function SafeName(string $name, string $kind): string
     {
         $base = preg_replace('/[\x00-\x1f\/\\\\:*?"<>|]+/', ' ', $name) ?? '';
-        $base = trim(preg_replace('/\.(xecell|csv)$/i', '', trim($base)) ?? '', " .\t");
+        $base = trim(preg_replace('/\.(cells|xecell|csv)$/i', '', trim($base)) ?? '', " .\t");
         if ($base === '') $base = 'Book1';
         return $base . '.' . $kind;
     }
 
-    private static function Filter(array $kinds): array
+    /** A dialog filter for some kinds; $older = the older extensions of those kinds too (opening, never saving). */
+    private static function Filter(array $kinds, bool $older = false): array
     {
-        return ['name' => count($kinds) === 1 ? self::KINDS[$kinds[0]] : 'Spreadsheets', 'extensions' => $kinds];
+        $exts = $kinds;
+        if ($older) foreach (self::OLDER as $ext => $kind) if (in_array($kind, $kinds, true)) $exts[] = $ext;
+        return ['name' => count($kinds) === 1 ? self::KINDS[$kinds[0]] : 'Spreadsheets', 'extensions' => $exts];
     }
 
     /** Writes next to the file and renames into place, so a crash never leaves half a file. */
