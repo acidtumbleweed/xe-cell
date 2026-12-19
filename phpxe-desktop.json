@@ -1,7 +1,7 @@
 {
     "id": "com.acidtumbleweed.xecell",
     "name": "xe-cell",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "A fast spreadsheet: formulas, tables, highlight rules, themes, sheets, .cells and CSV files, and an assistant through xe-agent.",
     "docroot": "public",
     "entry": "public/index.php",
