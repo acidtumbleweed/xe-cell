@@ -117,6 +117,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .ask { height: 28px; padding: 0 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--grid-bg); color: var(--text); font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; cursor: pointer; white-space: nowrap; }
 .ask:hover { border-color: var(--accent); }
 .ask[aria-pressed="true"] { background: var(--grid-head-active); border-color: var(--accent); }
+.assist[hidden] { display: none; }
 .assist { display: flex; flex-direction: column; width: min(380px, 45vw); border-left: 1px solid var(--border); background: var(--panel); }
 .assist-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
 .assist-head strong { flex: 1; }
