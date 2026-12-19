@@ -960,7 +960,10 @@ function showSummary(g, whole) {
     filled++;
     if (typeof v === 'number') { sum += v; n++; }
   });
-  out.textContent = n ? `Average ${toText(sum / n)}   Count ${filled}   Sum ${toText(sum)}` : filled ? `Count ${filled}` : '';
+  // Shown the way the active cell shows numbers (currency, percent…), else rounded to 10 figures: no float noise.
+  const f = formats.get(grid.sheet, grid.sel.r, grid.sel.c);
+  const text = (x) => (f.nf ? formatValue(x, f) : toText(Number(x.toPrecision(10))));
+  out.textContent = n ? `Average ${text(sum / n)}   Count ${filled}   Sum ${text(sum)}` : filled ? `Count ${filled}` : '';
 }
 
 let statusTimer = 0;

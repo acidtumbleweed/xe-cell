@@ -17,10 +17,17 @@ must not reach the disk).
   Rerun `node benchmarks/engine.mjs` after changing the engine and update README's numbers.
 - A new function = an entry in `FUNCTIONS` (lazy when it may skip arguments, volatile when it changes by
   itself) + a test. Errors are values (`ERR.*`) that flow on; a function never throws for bad input.
-- Tests (keep green): `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`,
+- Tests (keep green): `php tests/run.php` (= `composer test`: every `tests/*.test.mjs` with node, every `tests/*.test.php`
+  with PHP; what xe-deploy and the phpxe update run), or one suite: `node tests/engine.test.mjs`, `node tests/formats.test.mjs`, `node tests/tables.test.mjs`,
   `node tests/shift.test.mjs`, `node tests/csv.test.mjs`, `node tests/formula.test.mjs`, `node tests/theme.test.mjs`,
   `php tests/files.test.php`,
   `php tests/assistant.test.php`.
+- **Releases** go through xe-deploy (never tag by hand): a `v*` tag runs `.github/workflows/release.yml` → `bin/release.sh`
+  (bundled, fetched and system files, signed with the repository secret `PHPXE_SIGNING_KEY`; code packed: `build.protect`
+  = pack in phpxe-desktop.json, which leaves out `bin/`, `docs/`, `tests/`, `pages/`, `benchmarks/`; the packed app runs from
+  `phar://`, so never `glob()`/`realpath()` the code). phpxe releases arrive as pull requests from `.github/workflows/
+  phpxe-update.yml`, merged when `composer test` passes. Listed on xe-market (`market/apps.json`); screenshots in
+  `docs/screenshots/` (1200×760 at 2×, Playwright against the dev server with `/api/assistant` stubbed).
 - **Files** = `src/Files.php` (`/api/file/recent|open|save|forget` in public/index.php; POSTs need header
   `X-Xe-Cell: 1` and a loopback Host; `Handle()` routes; dialogs through `Phpxe\Desktop\Desktop` only when
   `IsDesktop()`, else open/save take a path the page already has; `Check()` = absolute, `.cells`/`.csv` only (`OLDER`:

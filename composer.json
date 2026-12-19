@@ -1,6 +1,6 @@
 {
-    "name": "example/xe-cell",
-    "description": "A desktop app built with phpxe and phpxe-desktop.",
+    "name": "acidtumbleweed/xe-cell",
+    "description": "xe-cell: a fast spreadsheet (formulas, tables, sheets, themes, an assistant through xe-agent). A phpxe-desktop app.",
     "type": "project",
     "license": "MIT",
     "require": {
@@ -16,7 +16,8 @@
         "psr-4": { "App\\": "src/" }
     },
     "scripts": {
-        "build": "phpxe build pages build --config=phpxe.json --format=php"
+        "build": "phpxe build pages build --config=phpxe.json --format=php",
+        "test": "php tests/run.php"
     },
     "minimum-stability": "dev",
     "prefer-stable": true

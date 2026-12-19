@@ -1,7 +1,46 @@
 # xe-cell
 
-A fast spreadsheet (an Excel alternative), built with [phpxe](https://github.com/acidtumbleweed/phpxe) and
-[phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop).
+A fast spreadsheet: formulas, tables, highlight rules, themes, and an assistant that builds your sheets.
+Built with [phpxe](https://github.com/acidtumbleweed/phpxe) and
+[phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop): one executable, no browser, no account.
+
+- **Opens at once, recalculates as you type.** Formulas with Excel's operators and 76 functions (SUM, SUMIFS, IF,
+  XLOOKUP, INDEX/MATCH, text, dates), references across sheets, whole columns and rows, errors that flow through.
+  Numbers live in typed arrays and a change recalculates only what it reaches, so a column of 100,000 formulas
+  edits in milliseconds.
+- **Tables** with filters, sorting, total rows and calculated columns (`Table1[Price]`, `[@Qty]`), that grow as you
+  type under them. **Highlight rules**, data bars and colour scales; **dropdown lists**; number formats and cell
+  styles; right-click menus to insert and delete rows and columns.
+- **A formula builder** helps as you type: suggestions, argument help, coloured outlines on the grid, click a cell to
+  put it in, and a structure view of nested calls.
+- **A theme per workbook**: font, text size, row height, colours, light or dark, saved with it.
+- **Files**: `.cells` workbooks, CSV in and out, a recent list, autosave between runs.
+- **An assistant**, through [xe-agent](https://github.com/acidtumbleweed/xe-agent): it reads the sheet on show and
+  builds or changes it on request (tables, formulas, formats, rules, sheets, themes), every step undoable.
+
+![A monthly budget: a table with totals, formulas, currency and percent formats, data bars and a highlight rule](docs/screenshots/budget.png)
+
+| | |
+|---|---|
+| ![The assistant builds the sheet you describe](docs/screenshots/assistant.png) | ![The formula builder helps as you type](docs/screenshots/formula.png) |
+| ![A theme per workbook: fonts, sizes, rows and colours](docs/screenshots/theme.png) | ![Night, with the right-click menu](docs/screenshots/night.png) |
+
+## Install
+
+Download `xe-cell-linux-x86_64` (or `-aarch64`) from the
+[latest release](https://github.com/acidtumbleweed/xe-cell/releases/latest), make it executable and run it:
+
+```bash
+chmod +x xe-cell-linux-x86_64
+./xe-cell-linux-x86_64
+```
+
+The first run offers to install it (a menu entry, `.cells` files open with it). It is also listed on
+[xe-market](https://github.com/acidtumbleweed/xe-market), which installs and updates it. The default download brings
+its own PHP; `-fetched` uses the PHP already on the computer when one fits (else downloads one) and `-system` needs a
+PHP 8.2+ on the PATH. For the assistant, install xe-agent and allow xe-cell in it.
+
+## Build it yourself
 
 ```bash
 composer install
@@ -12,7 +51,8 @@ phpxe-desktop run
 phpxe-desktop build
 ```
 
-`dist/xe-cell` is the whole app in one file.
+`dist/xe-cell` is the whole app in one file. `composer test` runs every test (Node for the engine and the page's
+modules, PHP for files and the assistant).
 
 ## The engine
 

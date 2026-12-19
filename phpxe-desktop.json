@@ -2,7 +2,7 @@
     "id": "com.acidtumbleweed.xecell",
     "name": "xe-cell",
     "version": "0.1.1",
-    "description": "A fast spreadsheet: formulas, tables, sheets and JavaScript macros.",
+    "description": "A fast spreadsheet: formulas, tables, highlight rules, themes, sheets, .cells and CSV files, and an assistant through xe-agent.",
     "docroot": "public",
     "entry": "public/index.php",
     "php": {
@@ -21,6 +21,7 @@
     },
     "build": {
         "mode": "bundled",
+        "protect": "pack",
         "before": [
             "vendor/bin/phpxe build pages build --config=phpxe.json --format=php"
         ],
@@ -28,7 +29,12 @@
             "*.md",
             "tests/",
             "pages/",
-            "composer.lock"
+            "composer.lock",
+            "storage/",
+            "dist/",
+            "bin/",
+            "docs/",
+            "benchmarks/"
         ]
     },
     "dev": {
@@ -44,7 +50,7 @@
         ]
     },
     "install": {
-        "prompt": false,
+        "prompt": true,
         "categories": [
             "Office",
             "Utility"
